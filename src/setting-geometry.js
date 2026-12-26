@@ -171,6 +171,20 @@ export function bezelGeometry(shape, scale, depth) {
     outer,
     (top + bottom) / 2,
   );
+  return galleryGeometry(path, profile);
+}
+
+// A rounded channel carries the small halo stones all the way around the
+// outline, including between the spokes. Hidden stones face out, not up.
+export function haloSeatGeometry(path, size, hidden) {
+  const profile = new THREE.Shape();
+  const width = size * (hidden ? 0.56 : 0.94);
+  const height = size * (hidden ? 0.84 : 0.58);
+  profile.absellipse(0, 0, width, height, 0, Math.PI * 2, false);
+  return galleryGeometry(path, profile);
+}
+
+function galleryGeometry(path, profile) {
   const section = profile.getPoints(6),
     sides = section.length - 1;
   const pn = section.slice(0, sides).map((p, i) => {
@@ -195,7 +209,7 @@ export function bezelGeometry(shape, scale, depth) {
     for (let j = 0; j <= sides; j++) {
       const q = section[j % sides],
         n = pn[j % sides];
-      vertices.push(p.x + outward.x * q.x, q.y, p.z + outward.z * q.x);
+      vertices.push(p.x + outward.x * q.x, p.y + q.y, p.z + outward.z * q.x);
       normals.push(outward.x * n.x, n.y, outward.z * n.x);
       if (i < path.length && j < sides) {
         const a = i * (sides + 1) + j,
@@ -214,19 +228,70 @@ export function bezelGeometry(shape, scale, depth) {
   return geometry;
 }
 
-export function clawGeometry(petite = false) {
-  const factor = petite ? 0.72 : 1;
-  const points = Array.from({ length: 21 }, (_, i) => {
-    const angle = (i / 20) * Math.PI,
-      u = (Math.cos(angle) + 1) / 2;
-    return new THREE.Vector2(
-      Math.sin(angle) * (0.45 + 0.55 * u) * 0.038 * factor,
-      Math.cos(angle) * 0.061 * factor,
-    );
-  });
-  return new THREE.LatheGeometry(points.reverse(), 32)
-    .scale(1, 1, 0.72)
-    .rotateX(Math.PI / 2);
+// A hollow, flared bearing joins the arms around the culet. Only a central
+// bearing extends down into the shank; side heads join through the gallery.
+export function basketFootGeometry(spec, central) {
+  const bottom = central ? -0.065 : -0.012;
+  const profile = new THREE.Shape();
+  profile.moveTo(0.23, 0.031);
+  profile.quadraticCurveTo(0.25, 0.057, 0.19, 0.057);
+  profile.quadraticCurveTo(0.14, 0.057, 0.12, 0.035);
+  profile.lineTo(0.09, bottom + 0.015);
+  profile.quadraticCurveTo(0.09, bottom, 0.14, bottom);
+  profile.quadraticCurveTo(0.21, bottom, 0.2, bottom + 0.014);
+  profile.quadraticCurveTo(0.211, 0.006, 0.23, 0.031);
+  return new THREE.LatheGeometry(profile.getPoints(8), 64)
+    .scale(spec.halfWidth, 1, spec.halfLength)
+    .translate(0, -spec.depth, 0);
+}
+
+// Section the actual faceted stone along the prong, not the idealized
+// outline. This matters especially at clipped corners and pointed ends.
+export function prongPath(spec, planes, radial, rootY, body, tip, open, claw) {
+  const section = planes.map((p) => ({
+    r: p.x * radial.x + p.z * radial.z,
+    y: p.y,
+    offset: -p.w * spec.scale,
+  }));
+  const side = section.filter((p) => p.r > 1e-6);
+  const crown = section.filter((p) => p.y > 1e-6);
+  const radiusAt = (y) =>
+    Math.min(...side.map((p) => (p.offset - p.y * y) / p.r));
+  const heightAt = (r) =>
+    Math.min(...crown.map((p) => (p.offset - p.r * r) / p.y));
+  const rim = radiusAt(0);
+  const point = (r, y) => new THREE.Vector3(r * radial.x, y, r * radial.z);
+  const belly = (fraction, flare) => {
+    const y = -spec.depth * fraction;
+    return point(Math.max(rim * flare, radiusAt(y) + body * 0.86), y);
+  };
+  const reach = Math.min(rim * 0.23, tip * (claw ? 3.25 : 1.15));
+  const contact = rim - reach;
+  const points = [
+    point(
+      open
+        ? body * 0.45
+        : 0.2 /
+            Math.hypot(radial.x / spec.halfWidth, radial.z / spec.halfLength),
+      rootY,
+    ),
+    ...(open
+      ? [belly(0.94, 0.38), belly(0.57, 0.76), belly(0.27, 0.96)]
+      : [belly(0.62, 0.57), belly(0.28, 0.87)]),
+    point(rim + tip * 0.63, -tip * 0.72),
+    point(rim + tip * 0.4, tip * 0.55),
+    point(rim - reach * 0.36, heightAt(rim - reach * 0.36) + tip * 0.8),
+    point(contact, heightAt(contact) + tip * (claw ? 0.12 : 0.48)),
+  ];
+  return new THREE.CatmullRomCurve3(points, false, "centripetal");
+}
+
+export function shoulderThickness(u) {
+  return THREE.MathUtils.lerp(
+    0.096,
+    0.052,
+    THREE.MathUtils.smoothstep(u, 0, 1),
+  );
 }
 
 export function shoulderGeometry(curve, halfBandWidth) {
@@ -234,26 +299,33 @@ export function shoulderGeometry(curve, halfBandWidth) {
     normals = [],
     indices = [],
     segments = 64,
+    capSegments = 8,
     sides = 32;
-  for (let i = 0; i <= segments; i++) {
-    const u = i / segments,
+  for (let i = 0; i <= segments + capSegments; i++) {
+    const u = Math.min(1, i / segments),
       center = curve.getPointAt(u),
       tangent = curve.getTangentAt(u).normalize();
+    // Roll the end into the gallery without an open rim next to the rail.
+    const capAngle = (Math.max(0, i - segments) * Math.PI) / (2 * capSegments);
+    const endRadius = 0.035;
+    center.addScaledVector(tangent, endRadius * Math.sin(capAngle));
     const lateral = new THREE.Vector3(0, 0, 1)
       .addScaledVector(tangent, -tangent.z)
       .normalize();
     const radial = new THREE.Vector3()
       .crossVectors(tangent, lateral)
       .normalize();
-    const rootBlend = Math.max(0.025, THREE.MathUtils.smoothstep(u, 0, 0.26));
-    const width =
-      THREE.MathUtils.lerp(halfBandWidth * 0.9, halfBandWidth * 0.66, u) *
-      rootBlend;
-    const thickness = THREE.MathUtils.lerp(0.075, 0.047, u) * rootBlend;
+    const taper = THREE.MathUtils.smoothstep(u, 0, 1);
+    const width = THREE.MathUtils.lerp(
+      halfBandWidth * 0.76,
+      Math.min(0.09, halfBandWidth * 0.58),
+      taper,
+    );
+    const thickness = shoulderThickness(u);
     for (let j = 0; j <= sides; j++) {
       const a = ((j % sides) / sides) * Math.PI * 2,
-        c = Math.cos(a),
-        s = Math.sin(a);
+        c = Math.cos(a) * Math.cos(capAngle),
+        s = Math.sin(a) * Math.cos(capAngle);
       const point = center
         .clone()
         .addScaledVector(radial, c * thickness)
@@ -262,10 +334,11 @@ export function shoulderGeometry(curve, halfBandWidth) {
         .clone()
         .multiplyScalar(c / thickness)
         .addScaledVector(lateral, s / width)
+        .addScaledVector(tangent, Math.sin(capAngle) / endRadius)
         .normalize();
       vertices.push(point.x, point.y, point.z);
       normals.push(normal.x, normal.y, normal.z);
-      if (i < segments && j < sides) {
+      if (i < segments + capSegments && j < sides) {
         const n = i * (sides + 1) + j,
           m = n + sides + 1;
         indices.push(n, m, n + 1, m, m + 1, n + 1);

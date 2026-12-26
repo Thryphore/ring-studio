@@ -11,9 +11,62 @@ import {
 } from "../src/gem-proportions.js";
 import {
   bezelGeometry,
+  haloSeatGeometry,
+  settingOutline,
   shoulderGeometry,
   prongAngles,
 } from "../src/setting-geometry.js";
+
+test("Swept claws curl over the girdle and contact the actual crown", () => {
+  for (const shape of shapes)
+    for (const basket of ["None", "Basket"]) {
+      const ring = buildRing({ ...defaults, shape, basket });
+      const head = ring.children.find((o) => o.userData.isSetting);
+      const stone = head.children.find((o) => o.userData.isCenterStone);
+      const planes = stone.material.uniforms.uPlanes.value;
+      const arms = head.children.filter((o) => o.userData.isProng);
+      assert.equal(arms.length, 4);
+      for (const arm of arms) {
+        const curve = arm.geometry.parameters.path;
+        const tip = curve.getPoint(1);
+        const radius = (p) => Math.hypot(p.x, p.z);
+        assert.ok(
+          tip.y > 0 && radius(tip) < radius(curve.getPointAt(0.94)),
+          shape,
+        );
+        const gap = Math.max(
+          ...planes.map(
+            (p) =>
+              p.x * tip.x + p.y * tip.y + p.z * tip.z + p.w * stone.scale.x,
+          ),
+        );
+        assert.ok(gap >= -1e-6 && gap < 0.006, `${shape} claw gap ${gap}`);
+      }
+    }
+});
+
+test("The halo channel has a broad upward-facing seat and the basket leaves the culet open", () => {
+  const channel = new THREE.Mesh(
+    haloSeatGeometry(settingOutline("Round", 0.6), 0.06, false),
+    new THREE.MeshBasicMaterial(),
+  );
+  for (const x of [0.56, 0.6, 0.64]) {
+    const hit = new THREE.Raycaster(
+      new THREE.Vector3(x, 1, 0),
+      new THREE.Vector3(0, -1, 0),
+    ).intersectObject(channel)[0];
+    assert.ok(hit && hit.point.y > 0 && hit.face.normal.y > 0);
+  }
+  const ring = buildRing({ ...defaults, basket: "Basket" });
+  const head = ring.children.find((o) => o.userData.isSetting);
+  const foot = head.children.find((o) => o.userData.isMount);
+  ring.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(foot, true);
+  const band = new THREE.Box3().setFromObject(ring.children[0], true);
+  assert.ok(bounds.min.y < band.max.y && bounds.max.y > band.max.y);
+  const axis = new THREE.Raycaster(head.position, new THREE.Vector3(0, -1, 0));
+  assert.equal(axis.intersectObject(foot).length, 0);
+});
 
 test("Open solitaire prong roots are covered by the band while the pavilion stays clear", () => {
   const p = new THREE.Vector3();

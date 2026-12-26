@@ -15,9 +15,12 @@ import {
   outlineLength,
   settingSpecs,
   bezelGeometry,
-  clawGeometry,
+  basketFootGeometry,
+  haloSeatGeometry,
+  prongPath,
   prongAngles,
   shoulderGeometry,
+  shoulderThickness,
 } from "./setting-geometry.js";
 
 // Saturated yellow-alloy tints keep gold warm through the studio reflections.
@@ -40,6 +43,7 @@ function bandProfile(state, width = state.width) {
   const shape = new THREE.Shape();
   const outer = BAND_OUTER,
     inner = BAND_INNER,
+    lip = inner + (state.fit === "Standard Fit" ? 0.008 : 0),
     halfWidth = (width * MM_TO_WORLD) / 2;
   shape.moveTo(outer, 0);
   if (state.bandStyle === "Square") {
@@ -59,14 +63,14 @@ function bandProfile(state, width = state.width) {
     shape.bezierCurveTo(
       inner + rx - k * rx,
       halfWidth,
-      inner,
+      lip,
       halfWidth - rz + k * rz,
-      inner,
+      lip,
       halfWidth - rz,
     );
     innerFace(halfWidth - rz);
     shape.bezierCurveTo(
-      inner,
+      lip,
       -halfWidth + rz - k * rz,
       inner + rx - k * rx,
       -halfWidth,
@@ -84,13 +88,9 @@ function bandProfile(state, width = state.width) {
     );
     shape.lineTo(outer, 0);
   } else {
-    const fullerSolitaire = state.stoneCount === 1 && state.basket === "None";
-    const outerShoulder = fullerSolitaire ? 0.09 : 0.035;
-    const outerFullness = fullerSolitaire ? 0.72 : 0.6;
-    // A continuous domed profile with rolled inner edges replaces the abrupt
-    // radial step that previously produced a sharp lip on the standard band.
-    // Fill the solitaire's outer shoulders without changing its stated width,
-    // inner diameter, or the height where the V setting joins the shank.
+    // A soft D section: broad polished crown, rolled edges, flatter inside.
+    const outerShoulder = 0.068;
+    const outerFullness = 0.67;
     shape.bezierCurveTo(
       outer,
       halfWidth * outerFullness,
@@ -102,14 +102,14 @@ function bandProfile(state, width = state.width) {
     shape.bezierCurveTo(
       -0.068,
       halfWidth,
-      inner,
+      lip,
       halfWidth * 0.94,
-      inner,
+      lip,
       halfWidth * 0.78,
     );
     innerFace(halfWidth * 0.78);
     shape.bezierCurveTo(
-      inner,
+      lip,
       -halfWidth * 0.94,
       -0.068,
       -halfWidth,
@@ -145,11 +145,33 @@ function bandProfile(state, width = state.width) {
         inner,
         -edge,
       );
-    } else shape.lineTo(inner, -edge);
+    } else {
+      // Ease the two edges into a flat central sizing surface.
+      shape.quadraticCurveTo(inner, edge * 0.82, inner, edge * 0.56);
+      shape.lineTo(inner, -edge * 0.56);
+      shape.quadraticCurveTo(inner, -edge * 0.82, lip, -edge);
+    }
   }
 }
 
-function bandGeometry(state, radius, width = state.width) {
+function bandSection(state, angle, wedding) {
+  if (wedding) return { lift: 0, widthScale: 1 };
+  const distance = Math.acos(Math.cos(angle));
+  const taper = 1 - THREE.MathUtils.smoothstep(distance, 0, 0.9);
+  const reduction = state.paveStyle === "Petite French" ? 0.065 : 0.19;
+  const widthScale = 1 - Math.min(reduction, 1 - 1.42 / state.width) * taper;
+  // Raise only the outside into the setting's foot. Keep the finger bore
+  // circular, and leave the sides of multi-stone heads on their local arcs.
+  const rise = 0.032;
+  const lift =
+    state.stoneCount === 1
+      ? rise * (1 - THREE.MathUtils.smoothstep(distance, 0, 0.46))
+      : 0;
+  return { lift, widthScale };
+}
+
+function bandGeometry(state, radius, wedding = false) {
+  const width = wedding ? 1.7 : state.width;
   const profile = bandProfile(state, width).getPoints(12);
   const sides = profile.length - 1;
   const profileNormals = profile.slice(0, sides).map((point, j) => {
@@ -165,19 +187,41 @@ function bandGeometry(state, radius, width = state.width) {
     normals = [],
     indices = [],
     segments = 256;
+  const step = (Math.PI * 2) / segments;
   for (let i = 0; i <= segments; i++) {
-    const a = ((i % segments) / segments) * Math.PI * 2;
+    const a = (i % segments) * step;
+    const { lift, widthScale } = bandSection(state, a, wedding);
+    const prev = bandSection(state, a - step, wedding);
+    const next = bandSection(state, a + step, wedding);
+    const stretch = 1 + lift / (BAND_OUTER - BAND_INNER);
     for (let j = 0; j <= sides; j++) {
       const point = profile[j % sides],
         normal = profileNormals[j % sides];
-      vertices.push(
-        Math.sin(a) * (radius + point.x),
-        Math.cos(a) * (radius + point.x) - 0.25,
-        point.y,
+      const height = Math.max(
+        0,
+        (point.x - BAND_INNER) / (BAND_OUTER - BAND_INNER),
       );
-      // Reuse identical normals at both closed seams so highlights flow
-      // continuously around the band and across its rounded edges.
-      normals.push(Math.sin(a) * normal.x, Math.cos(a) * normal.x, normal.y);
+      const r = radius + point.x + height * lift;
+      vertices.push(
+        Math.sin(a) * r,
+        Math.cos(a) * r - 0.25,
+        point.y * widthScale,
+      );
+      // The taper tilts the normal along the arc as well as across the dome.
+      const radial = normal.x / (height > 0 ? stretch : 1);
+      const axial = normal.y / widthScale;
+      const slope =
+        -(
+          radial * height * (next.lift - prev.lift) +
+          axial * point.y * (next.widthScale - prev.widthScale)
+        ) /
+        (2 * step * r);
+      const length = Math.hypot(radial, axial, slope);
+      normals.push(
+        (Math.sin(a) * radial + Math.cos(a) * slope) / length,
+        (Math.cos(a) * radial - Math.sin(a) * slope) / length,
+        axial / length,
+      );
       if (i < segments && j < sides) {
         const n = i * (sides + 1) + j,
           m = n + sides + 1;
@@ -196,10 +240,42 @@ function bandGeometry(state, radius, width = state.width) {
   return geometry;
 }
 
+// Match the shoulder's shading to the shank where the two cast surfaces
+// meet. Sample the same D or square profile used by the band mesh.
+function polishShoulder(geometry, state, radius) {
+  const profile = bandProfile(state).getPoints(12);
+  const positions = geometry.attributes.position;
+  const normals = geometry.attributes.normal;
+  const n = new THREE.Vector3(),
+    bandNormal = new THREE.Vector3();
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i),
+      y = positions.getY(i) + 0.25,
+      z = positions.getZ(i);
+    const r = Math.hypot(x, y);
+    if (r > radius + BAND_OUTER + 0.1) continue;
+    const { lift, widthScale } = bandSection(state, Math.atan2(x, y));
+    const depth = Math.abs(z) / widthScale;
+    const j = profile.findIndex((p) => p.y >= depth);
+    if (j < 0) continue;
+    const a = profile[Math.max(0, j - 1)],
+      b = profile[Math.max(1, j)];
+    const t = (depth - a.y) / (b.y - a.y);
+    const surface = radius + THREE.MathUtils.lerp(a.x, b.x, t) + lift;
+    const blend = 1 - THREE.MathUtils.smoothstep(r - surface, 0, 0.085);
+    const slope = (a.x - b.x) / ((b.y - a.y) * widthScale);
+    bandNormal.set(x / r, y / r, Math.sign(z) * slope).normalize();
+    n.fromBufferAttribute(normals, i);
+    if (n.dot(bandNormal) <= 0) continue;
+    n.lerp(bandNormal, blend).normalize();
+    normals.setXYZ(i, n.x, n.y, n.z);
+  }
+}
+
 export function buildRing(s) {
   if (s.stoneCount === 3 && s.basket === "None") s = { ...s, basket: "Basket" };
   const openSolitaire = s.stoneCount === 1 && s.basket === "None";
-  const prongFlare = openSolitaire ? 0.36 : 0.24;
+  const claw = s.prongTips === "Claw" || s.prongTips === "Petite Claw";
   const ring = new THREE.Group(),
     cuts = new Map(),
     capGeometries = new Map();
@@ -281,16 +357,41 @@ export function buildRing(s) {
       stone.quaternion.setFromUnitVectors(up, direction.clone().normalize());
     return stone;
   };
-  mesh(bandGeometry(s, radius), bandMetal);
   const specs = settingSpecs(s, bandTop);
+  const shankMetal = createMetalMaterial(bandColor, bandFinish, specs);
+  mesh(bandGeometry(s, radius), shankMetal);
   const shoulderCurves = [];
   const rail = (shape, scale, y, offset, thickness, group) => {
     const points = settingOutline(shape, scale, offset, 128);
     for (const point of points) point.y = y;
     return tube(points, thickness, headMetal, group, true);
   };
+  const armRadius = (u, body, tip, length) => {
+    const flare = THREE.MathUtils.smoothstep(u, 0, 0.34);
+    const base = THREE.MathUtils.lerp(
+      body * (openSolitaire ? 0.94 : 0.76),
+      body,
+      flare,
+    );
+    const radius = THREE.MathUtils.lerp(
+      base,
+      tip,
+      THREE.MathUtils.smoothstep(u, 0.46, 0.94),
+    );
+    // Sweep the point of a claw as part of the arm so the polished surface
+    // flows over the girdle without a separate bead or seam at the bend.
+    const remaining = (1 - u) * length;
+    return claw
+      ? radius *
+          THREE.MathUtils.lerp(
+            0.14,
+            1,
+            THREE.MathUtils.smoothstep(remaining, 0, tip * 3.9),
+          )
+      : radius;
+  };
   const taperedArm = (curve, bodyRadius, tipRadius, group) => {
-    const segments = 64,
+    const segments = 96,
       sides = 24;
     const geometry = new THREE.TubeGeometry(curve, segments, bodyRadius, sides);
     const positions = geometry.getAttribute("position");
@@ -298,20 +399,7 @@ export function buildRing(s) {
     for (let i = 0; i <= segments; i++) {
       const center = curve.getPointAt(i / segments);
       const u = i / segments;
-      // The arms merge into a narrow common seat, open into a fuller body,
-      // then taper into the claw. Full-width root caps look like solder beads.
-      const radiusAt =
-        u < prongFlare
-          ? THREE.MathUtils.lerp(
-              bodyRadius * (openSolitaire ? 0.95 : 0.62),
-              bodyRadius,
-              THREE.MathUtils.smoothstep(u, 0, prongFlare),
-            )
-          : THREE.MathUtils.lerp(
-              bodyRadius,
-              tipRadius,
-              THREE.MathUtils.smoothstep(u, prongFlare, 1),
-            );
+      const radiusAt = armRadius(u, bodyRadius, tipRadius, curve.getLength());
       for (let j = 0; j <= sides; j++) {
         const index = i * (sides + 1) + j;
         point
@@ -337,12 +425,16 @@ export function buildRing(s) {
     const arm = mesh(geometry, headMetal, group);
     arm.userData.isProng = true;
     arm.userData.isSolitaireProng = openSolitaire;
-    // Cap the upper end smoothly inside the tip so no flat rim or bump shows.
-    roundCap(curve.getPointAt(1), tipRadius * 0.92, headMetal, group);
+    roundCap(
+      curve.getPointAt(1),
+      tipRadius * (claw ? 0.14 : 1),
+      headMetal,
+      group,
+    );
     // Solitaire roots begin inside the shank and share a single V-shaped
     // foot. Exposed root caps would add a bead at that otherwise smooth join.
     if (!openSolitaire)
-      roundCap(curve.getPointAt(0), bodyRadius * 0.62, headMetal, group);
+      roundCap(curve.getPointAt(0), bodyRadius * 0.76, headMetal, group);
   };
   const melee = (spec, group, hidden = false) => {
     const tiny = hidden ? 0.047 : 0.061;
@@ -364,10 +456,12 @@ export function buildRing(s) {
     )
       points = settingOutline(spec.shape, outlineScale, offset, --count);
     const y = hidden ? -spec.depth * 0.35 : spec.scale * 0.018;
-    const support = points.map((p) =>
-      V(p.x, y - (hidden ? 0 : tiny * 0.47), p.z),
-    );
-    tube(support, hidden ? 0.022 : 0.025, headMetal, group, true);
+    const support = settingOutline(spec.shape, outlineScale, offset);
+    for (const p of support) {
+      if (hidden) p.setLength(Math.max(0, p.length() - tiny * 0.6));
+      p.y = y - (hidden ? 0 : tiny * 0.68);
+    }
+    mesh(haloSeatGeometry(support, tiny, hidden), headMetal, group);
     if (!hidden) {
       const inside = settingOutline(spec.shape, spec.scale * 0.86, 0, 8);
       const outside = settingOutline(spec.shape, outlineScale, offset, 8);
@@ -386,6 +480,9 @@ export function buildRing(s) {
         );
       }
     }
+    const grainGeometry = hidden
+      ? null
+      : new THREE.SphereGeometry(0.014, 16, 12);
     for (let i = 0; i < points.length; i++) {
       const p = points[i];
       gem(
@@ -398,12 +495,15 @@ export function buildRing(s) {
       if (!hidden) {
         const next = points[(i + 1) % points.length];
         const midpoint = p.clone().add(next).multiplyScalar(0.5);
-        const bead = mesh(
-          new THREE.SphereGeometry(0.014, 16, 12),
-          headMetal,
-          group,
-        );
-        bead.position.set(midpoint.x, y + 0.012, midpoint.z);
+        const outward = V(next.z - p.z, 0, p.x - next.x).normalize();
+        for (const sign of [-1, 1]) {
+          const bead = mesh(grainGeometry, headMetal, group);
+          bead.scale.y = 1.9;
+          bead.position
+            .copy(midpoint)
+            .addScaledVector(outward, sign * tiny * 0.46);
+          bead.position.y = y - 0.012;
+        }
       }
     }
   };
@@ -422,47 +522,10 @@ export function buildRing(s) {
     const rootY = openSolitaire
       ? -spec.depth - spec.culetClearance - 0.085
       : -spec.depth + 0.025;
-    const seat = V(0, rootY, 0).applyEuler(group.rotation).add(spec.position);
-    const anchorX = THREE.MathUtils.clamp(
-      seat.x,
-      -(radius + BAND_OUTER) * 0.88,
-      (radius + BAND_OUTER) * 0.88,
-    );
-    const anchorY =
-      Math.sqrt(Math.max(0.1, (radius + BAND_OUTER) ** 2 - anchorX ** 2)) -
-      0.25;
-    if (
-      !openSolitaire &&
-      (specs.length === 1 || (specs.length === 3 && spec === specs[0]))
-    ) {
-      const mount = tube(
-        [
-          V(anchorX, anchorY - 0.035, spec.position.z * 0.3),
-          V((anchorX + seat.x) / 2, (anchorY + seat.y) / 2, seat.z * 0.65),
-          seat,
-        ],
-        0.05,
-        bandMetal,
-      );
-      mount.userData.isMount = true;
-    }
-    // Gallery-style heads retain their lower seat. The open solitaire's arms
-    // flow directly into the band, leaving the pavilion unobstructed.
     if (!openSolitaire) {
-      rail(spec.shape, spec.scale * 0.2, rootY, 0, 0.028, group);
-      for (const angle of [0, Math.PI / 2]) {
-        const [x, z] = diamondOutline(spec.shape, angle);
-        tube(
-          [
-            V(-x * spec.scale * 0.2, rootY, -z * spec.scale * 0.2),
-            V(0, rootY - 0.025, 0),
-            V(x * spec.scale * 0.2, rootY, z * spec.scale * 0.2),
-          ],
-          0.023,
-          headMetal,
-          group,
-        );
-      }
+      const central = specs.length !== 2 && spec === specs[0];
+      const foot = mesh(basketFootGeometry(spec, central), headMetal, group);
+      foot.userData.isMount = central;
     }
 
     if (s.basket === "Bezel") {
@@ -503,75 +566,17 @@ export function buildRing(s) {
         const tipRadius =
           (openSolitaire ? (petite ? 0.025 : 0.039) : petite ? 0.021 : 0.029) *
           prongScale;
-        const tipY = openSolitaire
-          ? spec.crown * 0.58 + 0.008
-          : spec.scale * 0.055 + 0.012;
-        let curve;
         const radial = V(x, 0, z).normalize();
-        if (openSolitaire) {
-          const foot = radial.clone().multiplyScalar(0.02 * prongScale);
-          foot.y = rootY;
-          // One continuous cubic gives the cast cup a full lower body and a
-          // smoothly rolled upper lip, with no kink at the diamond's girdle.
-          curve = new THREE.CubicBezierCurve3(
-            foot,
-            V(x * 0.28, rootY * 0.68, z * 0.28),
-            V(x * 1.14, tipY * 0.85, z * 1.14),
-            V(x * 0.88, tipY, z * 0.88),
-          );
-          // Fit the arm to the same convex volume used by the optical
-          // shader. This prevents an arbitrary V curve disappearing into the
-          // pavilion when a cut, carat weight, or prong position changes.
-          const planes = cuts.get(`${spec.shape}:o`).material.uniforms.uPlanes
-            .value;
-          const rawPoints = curve.getPoints(20);
-          const minRadii = rawPoints.map((point) => {
-            if (point.y <= -spec.depth || point.y >= spec.crown) return 0;
-            let boundary = Infinity;
-            for (const plane of planes) {
-              const facing = plane.x * radial.x + plane.z * radial.z;
-              if (facing > 0.000001)
-                boundary = Math.min(
-                  boundary,
-                  ((-plane.y * point.y) / spec.scale - plane.w) / facing,
-                );
-            }
-            return Math.max(0, boundary) * spec.scale + 0.008;
-          });
-          const radii = rawPoints.map((point, idx) => {
-            const radius = Math.hypot(point.x, point.z);
-            const minimum = minRadii[idx];
-            if (!minimum) return radius;
-            const delta = radius - minimum;
-            return (
-              0.5 * (radius + minimum + Math.sqrt(delta * delta + 0.0012))
-            );
-          });
-          // Smooth the upper profile around the girdle while leaving the root
-          // anchored inside the shank and respecting stone clearance.
-          for (let pass = 0; pass < 6; pass++) {
-            for (let i = 2; i < radii.length - 1; i++) {
-              const avg = (radii[i - 1] + radii[i] * 2 + radii[i + 1]) * 0.25;
-              radii[i] = Math.max(minRadii[i], avg);
-            }
-          }
-          const fitted = rawPoints.map((point, idx) =>
-            V(radial.x * radii[idx], point.y, radial.z * radii[idx]),
-          );
-          curve = new THREE.CatmullRomCurve3(fitted, false, "centripetal");
-        } else {
-          curve = new THREE.CatmullRomCurve3(
-            [
-              V(x * 0.2, rootY, z * 0.2),
-              V(x * 0.52, -spec.depth * 0.64, z * 0.52),
-              V(x * 0.89, -spec.depth * 0.23, z * 0.89),
-              V(x * 1.02, -0.006, z * 1.02),
-              V(x * 0.99, tipY, z * 0.99),
-            ],
-            false,
-            "centripetal",
-          );
-        }
+        const curve = prongPath(
+          spec,
+          centerStone.material.uniforms.uPlanes.value,
+          radial,
+          rootY,
+          bodyRadius,
+          tipRadius,
+          openSolitaire,
+          claw,
+        );
         taperedArm(curve, bodyRadius, tipRadius, group);
         const end = curve.getPointAt(1);
         let tip;
@@ -583,51 +588,23 @@ export function buildRing(s) {
           );
           tip.rotation.y = -a;
           tip.scale.multiplyScalar(prongScale * (openSolitaire ? 1.15 : 1));
-          tip.position
-            .copy(end)
-            .addScaledVector(radial, -0.014 * prongScale);
+          tip.position.copy(end).addScaledVector(radial, -0.014 * prongScale);
         } else if (s.prongTips === "Rounded") {
           tip = mesh(new THREE.SphereGeometry(0.032, 32, 24), headMetal, group);
           tip.scale.set(1, 0.82, 1).multiplyScalar(tipRadius / 0.029);
-          tip.position
-            .copy(end)
-            .addScaledVector(radial, -0.008 * prongScale);
-        } else {
-          tip = mesh(clawGeometry(petite), headMetal, group);
-          const clawDir = V(
-            x,
-            openSolitaire ? -spec.crown * 0.48 : -spec.crown * 0.16,
-            z,
-          ).normalize();
-          tip.quaternion.setFromUnitVectors(V(0, 0, 1), clawDir);
-          const baseClawRadius = 0.038 * (petite ? 0.72 : 1);
-          const clawScale = (tipRadius / baseClawRadius) * 1.04;
-          // Compensate for clawGeometry's 0.72 flattening so the heel matches
-          // the cylindrical arm tip seamlessly with zero step or bump.
-          tip.scale.set(clawScale, clawScale * 1.35, clawScale * 1.22);
-          tip.position
-            .copy(end)
-            .addScaledVector(clawDir, -0.015 * clawScale);
+          tip.position.copy(end).addScaledVector(radial, -0.008 * prongScale);
         }
         if (s.prongPave === "Pavé")
           for (const t of [0.38, 0.57, 0.76]) {
             const point = curve.getPointAt(t);
-            const direction = V(x, 0.15, z).normalize();
-            let seatOffset = 0.023;
-            if (openSolitaire) {
-              // Melee sit on the fuller arm's surface, with their pavilions
-              // embedded in metal rather than hidden inside the wider body.
-              const tangent = curve.getTangentAt(t).normalize();
-              direction
-                .addScaledVector(tangent, -direction.dot(tangent))
-                .normalize();
-              seatOffset =
-                THREE.MathUtils.lerp(
-                  bodyRadius,
-                  tipRadius,
-                  THREE.MathUtils.smoothstep(t, prongFlare, 1),
-                ) * 0.98;
-            }
+            const tangent = curve.getTangentAt(t);
+            const direction = V(
+              radial.x * tangent.y,
+              -radial.dot(tangent),
+              radial.z * tangent.y,
+            );
+            const seatOffset =
+              armRadius(t, bodyRadius, tipRadius, curve.getLength()) * 0.98;
             point.addScaledVector(direction, seatOffset);
             gem("Round", petite ? 0.021 : 0.027, point, group, direction);
           }
@@ -688,8 +665,6 @@ export function buildRing(s) {
           sign * spec.position.x > sign * chosen.position.x ? spec : chosen,
         specs[0],
       );
-      const x = sign * (radius + BAND_OUTER) * Math.sin(0.95);
-      const surfaceY = Math.sqrt((radius + BAND_OUTER) ** 2 - x * x) - 0.25;
       const raised = s.cathedral === "Cathedral";
       const attachmentScale = raised
         ? s.basket === "Bezel"
@@ -708,10 +683,15 @@ export function buildRing(s) {
       const finish = V(sign * main.halfWidth * attachmentScale, attachmentY, 0)
         .applyAxisAngle(V(0, 0, 1), main.tilt)
         .add(main.position);
+      // Wide settings need a longer sweep, beginning lower down the shank.
+      const angle = Math.max(
+        0.95,
+        Math.atan2(Math.abs(finish.x), finish.y + 0.25) + 0.38,
+      );
+      const startRadius = radius + BAND_OUTER - 0.15;
       const start = V(
-        x - sign * Math.sin(0.95) * 0.08,
-        surfaceY - Math.cos(0.95) * 0.08,
-        main.position.z * 0.15,
+        sign * startRadius * Math.sin(angle),
+        startRadius * Math.cos(angle) - 0.25,
       );
       const lift = Math.max(0.15, finish.y - start.y);
       const shoulder = new THREE.CubicBezierCurve3(
@@ -719,21 +699,22 @@ export function buildRing(s) {
         start
           .clone()
           .add(
-            V(-sign * Math.cos(0.95), Math.sin(0.95)).multiplyScalar(
-              Math.min(0.5, lift * 0.55),
+            V(-sign * Math.cos(angle), Math.sin(angle)).multiplyScalar(
+              Math.min(0.52, lift * 0.48),
             ),
           ),
         V(
-          THREE.MathUtils.lerp(x, finish.x, 0.82),
-          finish.y - lift * 0.14,
+          THREE.MathUtils.lerp(start.x, finish.x, 0.76),
+          finish.y - lift * 0.18,
           finish.z,
         ),
         finish,
       );
       const support = mesh(
         shoulderGeometry(shoulder, (s.width * MM_TO_WORLD) / 2),
-        bandMetal,
+        shankMetal,
       );
+      polishShoulder(support.geometry, s, radius);
       support.userData.isShoulder = true;
       shoulderCurves.push(shoulder);
     }
@@ -760,12 +741,16 @@ export function buildRing(s) {
     for (const a of angles) {
       if (Math.abs(a) < clearAngle || (!full && Math.abs(a) > 1.2)) continue;
       const radialDir = V(Math.sin(a), Math.cos(a));
-      const stonePos = V(Math.sin(a) * r, Math.cos(a) * r - 0.25);
+      const seatRadius = r + bandSection(s, a).lift;
+      const stonePos = V(
+        Math.sin(a) * seatRadius,
+        Math.cos(a) * seatRadius - 0.25,
+      );
       gem("Round", tiny, stonePos, ring, radialDir);
       const collar = mesh(seatCollar, bandMetal);
       collar.position.set(
-        Math.sin(a) * (r - 0.006),
-        Math.cos(a) * (r - 0.006) - 0.25,
+        Math.sin(a) * (seatRadius - 0.006),
+        Math.cos(a) * (seatRadius - 0.006) - 0.25,
         0,
       );
       collar.quaternion.setFromUnitVectors(up, radialDir);
@@ -775,8 +760,8 @@ export function buildRing(s) {
         const tipZ = sign * tiny * 0.84;
         // Short grains rise from the shank and angle gently inward to clasp
         // the edge of each melee stone.
-        const rootR = radius + BAND_OUTER - 0.032;
-        const beadR = r + 0.007;
+        const rootR = seatRadius - 0.036;
+        const beadR = seatRadius + 0.007;
         tube(
           [
             V(Math.sin(a) * rootR, Math.cos(a) * rootR - 0.25, rootZ),
@@ -786,7 +771,11 @@ export function buildRing(s) {
           bandMetal,
         );
         const bead = mesh(beadGeometry, bandMetal);
-        bead.position.set(Math.sin(a) * beadR, Math.cos(a) * beadR - 0.25, tipZ);
+        bead.position.set(
+          Math.sin(a) * beadR,
+          Math.cos(a) * beadR - 0.25,
+          tipZ,
+        );
       }
     }
     // Follow raised shoulders instead of putting the diamonds underneath
@@ -803,14 +792,9 @@ export function buildRing(s) {
           .crossVectors(curve.getTangentAt(u), V(0, 0, 1))
           .normalize();
         if (direction.dot(V(point.x, point.y + 0.25)) < 0) direction.negate();
-        const edge = THREE.MathUtils.lerp(0.075, 0.047, u);
-        const rootBlend = Math.max(
-          0.025,
-          THREE.MathUtils.smoothstep(u, 0, 0.26),
-        );
         const center = point
           .clone()
-          .addScaledVector(direction, edge * rootBlend + 0.009);
+          .addScaledVector(direction, shoulderThickness(u) + 0.009);
         const radial = V(center.x, center.y + 0.25);
         if (radial.length() < r) {
           direction.copy(radial).normalize();
@@ -850,7 +834,7 @@ export function buildRing(s) {
         V(0, 0, sign),
       );
   if (s.wedding) {
-    const band = mesh(bandGeometry(s, radius, 1.7), bandMetal);
+    const band = mesh(bandGeometry(s, radius, true), bandMetal);
     band.position.z = ((s.width + 1.7) * MM_TO_WORLD) / 2 + 0.018;
   }
   if (s.engraving) {

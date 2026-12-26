@@ -27,20 +27,28 @@ export const studioRadianceGLSL = /* glsl */ `
     vec3 d = normalize(direction);
     float ceiling = smoothstep(-0.65, 0.90, d.y);
     #ifdef METAL_STUDIO
-      vec3 studioAmbient = mix(vec3(0.17, 0.18, 0.20), vec3(0.58, 0.62, 0.67), ceiling) * 0.86;
-      vec3 noirAmbient = mix(vec3(0.055, 0.068, 0.062), vec3(0.24, 0.27, 0.29), ceiling);
+      vec3 studioAmbient = mix(vec3(0.072, 0.064, 0.055), vec3(0.35, 0.38, 0.45), ceiling);
+      vec3 noirAmbient = mix(vec3(0.028, 0.032, 0.034), vec3(0.16, 0.19, 0.23), ceiling);
       vec3 light = mix(studioAmbient, noirAmbient, noir);
+      // A curved sweep of white card below the product and a black flag
+      // above it make long, unbroken reflections along the inside wall.
+      float sweep = d.y + 0.28 * d.x - 0.16 * d.z;
+      float paper = smoothstep(-1.0, -0.23, sweep) * (1.0 - smoothstep(-0.23, -0.08, sweep));
+      light += vec3(0.64, 0.61, 0.57) * paper * mix(1.0, 0.34, noir);
+      light *= 0.14 + 0.86 * smoothstep(0.025, 0.21, abs(sweep - 0.025));
+      light += vec3(0.82, 0.88, 0.95) * smoothstep(0.54, 1.0, sweep);
     #else
       // Diamonds need deep dark contrast zones between bright light panels
       // (including natural overhead camera/viewer obstruction) so pavilion
       // arrows and individual facets read crisp instead of milky pale gray.
-      vec3 studioAmbient = mix(vec3(0.09, 0.10, 0.12), vec3(0.32, 0.35, 0.39), ceiling);
-      vec3 noirAmbient = mix(vec3(0.035, 0.042, 0.046), vec3(0.16, 0.18, 0.20), ceiling);
+      vec3 studioAmbient = mix(vec3(0.046, 0.052, 0.066), vec3(0.22, 0.24, 0.28), ceiling);
+      vec3 noirAmbient = mix(vec3(0.022, 0.026, 0.035), vec3(0.12, 0.14, 0.17), ceiling);
       vec3 light = mix(studioAmbient, noirAmbient, noir);
-      // Camera lens / viewer head obstruction overhead creates real diamond
-      // contrast (such as the dark pavilion arrow pattern in top-down views).
-      float lensObstruction = smoothstep(0.86, 0.985, d.y);
-      light *= 1.0 - lensObstruction * mix(0.54, 0.64, noir);
+      // Broken diffuser around the pavilion: broad white reflections
+      // alternate with dark seams as different facets return the light.
+      float slats = abs(fract(atan(d.z, d.x) * (9.0 / 6.2831853) + 0.2 * d.y) - 0.5);
+      float tent = smoothstep(0.30, 0.38, slats) * (1.0 - smoothstep(0.78, 0.96, abs(d.y)));
+      light += vec3(0.82, 0.85, 0.90) * tent * mix(1.0, 0.65, noir);
     #endif
     float panelGain = mix(1.0, 1.12, noir);
     // The main softbox is high and to the left, with a quieter right fill.
@@ -87,7 +95,7 @@ export const studioRadianceGLSL = /* glsl */ `
       light += vec3(2.2, 2.15, 2.0) * lightPanel(d, vec3(-3.8, 4.6, -2.8), vec2(0.14, 0.22), 0.025);
       light += vec3(2.0, 2.08, 2.2) * lightPanel(d, vec3(0.4, 5.0, -3.6), vec2(0.18, 0.16), 0.025);
       // Keep the deepest dark-crystal facets rich slate instead of flat ink-black.
-      light = max(light, mix(vec3(0.055, 0.062, 0.075), vec3(0.024, 0.028, 0.034), noir));
+      light = max(light, mix(vec3(0.025, 0.030, 0.042), vec3(0.015, 0.018, 0.024), noir));
       // Small bright sources produce brief internal facet flashes as the
       // diamond moves, without lifting its broad reflections to white.
       light += vec3(6.2, 6.0, 5.5) * pow(max(dot(d, normalize(vec3(-3.5, 8.0, 4.5))), 0.0), 1100.0);

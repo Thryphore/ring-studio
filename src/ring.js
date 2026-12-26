@@ -7,10 +7,10 @@ import { IdleRotation } from "./idle-rotation.js";
 import { JewelryPostFX } from "./post-fx.js";
 
 const views = {
-  signature: [4.6, 3.1, 7.6],
+  signature: [3.8, 5.4, 7.6],
   top: [0, 8.5, 0.6],
   side: [7.7, 1.8, 0.5],
-  detail: [4.5, 3.4, 7.0],
+  detail: [3.7, 7.2, 7.0],
 };
 
 export const DEFAULT_LIGHT_LEVEL = 1.9;
@@ -29,13 +29,13 @@ export class RingViewer {
     );
     this.events = new AbortController();
     this.scene = new THREE.Scene();
+    this.scene.environmentIntensity = 0.68;
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
       preserveDrawingBuffer: true,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = DEFAULT_LIGHT_LEVEL;
@@ -127,7 +127,6 @@ export class RingViewer {
       // Turntable movement has no damping tail: touching the ring stops it now.
       this.controls.enableDamping = !motion.spinning && !this.reducedMotion;
       if (motion.spinning) this.frameIdleOrbit(now);
-      else this.idleFraming = null;
       this.reportRotation(motion);
       this.controls.update(elapsed);
       if (this.dirty || this.controls.autoRotate) {
@@ -175,6 +174,9 @@ export class RingViewer {
     return this.idleRotation.enabled;
   }
   reportRotation(motion = this.idleRotation.sample(performance.now())) {
+    // A resize or view change can stop and restart the turntable between
+    // frames. Discard the old orbit fit immediately, even with zero delay.
+    if (!motion.spinning) this.idleFraming = null;
     const status = `${motion.enabled}:${motion.spinning}`;
     if (this.rotationStatus === status) return;
     this.rotationStatus = status;
@@ -196,6 +198,11 @@ export class RingViewer {
     this.controls.autoRotate = false;
     this.reportRotation();
   }
+  viewFill(name) {
+    if (name === "detail") return 0.79;
+    // Keep the crown below the backdrop switch in compact previews.
+    return this.postFX && this.container.clientHeight < 520 ? 0.88 : 0.96;
+  }
   frameIdleOrbit(now) {
     const bounds =
       this.currentView === "detail" ? this.headBounds : this.modelBounds;
@@ -206,7 +213,7 @@ export class RingViewer {
       const cosPitch = offset.y / offset.length();
       const sinPitch = Math.hypot(offset.x, offset.z) / offset.length();
       const tanV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-      const fill = this.currentView === "detail" ? 0.79 : 0.96;
+      const fill = this.viewFill(this.currentView);
       const vertical = 1 / (tanV * fill);
       const horizontal = vertical / this.camera.aspect;
       const vertices =
@@ -335,7 +342,15 @@ export class RingViewer {
     if (!w || !h) return;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h, false);
+    // MSAA smooths silhouettes but not the internal rays of a diamond.
+    // Supersample small 1x previews within a fixed pixel budget.
+    const extra = this.postFX?.supported
+      ? Math.min(1.5, Math.sqrt(1_400_000 / (w * h)))
+      : 1;
+    const ratio = this.postFX
+      ? Math.min(2, Math.max(extra, devicePixelRatio))
+      : 1;
+    this.renderer.setDrawingBufferSize(w, h, ratio);
     if (this.modelBounds) this.frameView(this.currentView, true);
     this.dirty = true;
   }
@@ -436,7 +451,7 @@ export class RingViewer {
     const center = bounds.getCenter(new THREE.Vector3());
     const tanVertical = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const tanHorizontal = tanVertical * this.camera.aspect;
-    const fill = name === "detail" ? 0.79 : 0.96;
+    const fill = this.viewFill(name);
     const vertices =
       name === "detail" ? this.frameVertices.head : this.frameVertices.all;
     const fitDistance = () => {

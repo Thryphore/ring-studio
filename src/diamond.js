@@ -79,13 +79,35 @@ function cutGeometry(shape) {
       crown = 0.32,
       pavilion = 0.9;
     const star = 0.78,
-      lower = 0.8,
-      cosine = Math.cos(Math.PI / 8);
+      lower = 0.24,
+      cosine = Math.cos(Math.PI / 8),
+      girdle = 0.048,
+      starHeight = ((1 - star * cosine) * crown) / (1 - table),
+      lowerHeight = -pavilion + (pavilion - girdle) * lower * cosine;
     ring(table, crown, 8);
-    ring(star, ((1 - star * cosine) * crown) / (1 - table), 8, 0.5);
-    ring(1, 0, 16);
-    ring(0.997, -0.035, 16);
-    ring(lower, -pavilion + (pavilion - 0.035) * lower * cosine, 8, 0.5);
+    ring(star, starHeight, 8, 0.5);
+    if (shape === "Radiant") {
+      // Uniform angular samples miss both ends of the short corner facets,
+      // leaving visible gaps between the stone and a fitted bezel.
+      for (const [x, z] of corners) {
+        points.push(new THREE.Vector3(x, 0, z));
+        points.push(new THREE.Vector3(x, -girdle * profile.depth, z));
+      }
+    } else {
+      ring(1, 0, 16);
+      ring(1, -girdle, 16);
+    }
+    if (shape === "Round" || shape === "Oval") {
+      // Scallop the girdle between half facets. Intersecting their planes
+      // with the curved outline doubles edge resolution without splitting
+      // the polished faces into extra slivers in the optical ray tracer.
+      const sag = 1 / Math.cos(Math.PI / 16) - 1;
+      ring(1, (-sag * starHeight) / (1 - star), 16, 0.5);
+      ring(1, -girdle - (sag * (lowerHeight + girdle)) / (1 - lower), 16, 0.5);
+    }
+    // Lower halves extend about three quarters of the way to the culet.
+    // Their junctions lie on the main kite planes, not up near the girdle.
+    ring(lower, lowerHeight, 8, 0.5);
     points.push(new THREE.Vector3(0, -pavilion * profile.depth, 0));
   }
 
@@ -156,7 +178,10 @@ const fragmentShader = /* glsl */ `
 
   vec3 studio(vec3 localDirection) {
     vec3 d = toWorld(localDirection);
-    vec3 light = studioRadiance(d, uNoir);
+    vec3 light = studioRadiance(d, uNoir) * 0.68;
+    // The dark lens reflected by the pavilion moves with the viewer.
+    float lens = smoothstep(0.955, 0.987, dot(localDirection, normalize(vCamera)));
+    light = mix(light, vec3(0.012, 0.016, 0.024), lens);
     float mountReflection = (1.0 - smoothstep(-0.85, -0.15, d.y)) * 0.08;
     float bezelWall = (1.0 - smoothstep(-0.20, 0.16, d.y)) * uBezelEnclosure;
     vec3 wallTint = uMetalTint * mix(0.80, 0.48, bezelWall);
@@ -235,11 +260,11 @@ const fragmentShader = /* glsl */ `
     // 5-band spectral dispersion splits crisp light boundaries into silky
     // red-amber-green-cyan-violet fire without harsh 3-channel RGB fringes.
     vec3 internal =
-      traceInternal(incoming, normal, 2.394, transmitted) * vec3(0.52, 0.03, 0.00) +
-      traceInternal(incoming, normal, 2.406, transmitted) * vec3(0.42, 0.35, 0.00) +
+      traceInternal(incoming, normal, 2.405, transmitted) * vec3(0.52, 0.03, 0.00) +
+      traceInternal(incoming, normal, 2.411, transmitted) * vec3(0.42, 0.35, 0.00) +
       traceInternal(incoming, normal, 2.418, transmitted) * vec3(0.02, 0.48, 0.12) +
-      traceInternal(incoming, normal, 2.432, transmitted) * vec3(0.00, 0.14, 0.44) +
-      traceInternal(incoming, normal, 2.448, transmitted) * vec3(0.04, 0.00, 0.44);
+      traceInternal(incoming, normal, 2.426, transmitted) * vec3(0.00, 0.14, 0.44) +
+      traceInternal(incoming, normal, 2.437, transmitted) * vec3(0.04, 0.00, 0.44);
 
     vec3 radiance = surface + internal;
     gl_FragColor = vec4(radiance, 1.0);

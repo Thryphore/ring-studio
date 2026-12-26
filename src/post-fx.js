@@ -524,7 +524,7 @@ export class JewelryPostFX {
       }
 
       // 5. Final composite: multi-bounce metallic AO + bloom + ACES + sRGB.
-      this.compositeMaterial.uniforms.uBloomStrength.value = noir ? 0.34 : 0.22;
+      this.compositeMaterial.uniforms.uBloomStrength.value = noir ? 0.16 : 0.09;
       this.compositeMaterial.uniforms.uOuterBloomGain.value = noir
         ? 0.92
         : 0.48;
