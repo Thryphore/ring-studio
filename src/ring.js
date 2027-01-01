@@ -7,13 +7,13 @@ import { IdleRotation } from "./idle-rotation.js";
 import { JewelryPostFX } from "./post-fx.js";
 
 const views = {
-  signature: [3.8, 5.4, 7.6],
+  signature: [4.8, 5.7, 8.9],
   top: [0, 8.5, 0.6],
   side: [7.7, 1.8, 0.5],
   detail: [3.7, 7.2, 7.0],
 };
 
-export const DEFAULT_LIGHT_LEVEL = 1.9;
+export const DEFAULT_LIGHT_LEVEL = 3.5;
 
 export class RingViewer {
   constructor(container, { idleRotate = false, postFX = idleRotate } = {}) {
@@ -107,9 +107,6 @@ export class RingViewer {
     this.scene.add(this.hemiLight);
 
     this.ring = new THREE.Group();
-    // Align the ring with the vertical turntable axis; only the starting yaw
-    // is offset, so rotating it never carries a sideways lean around the view.
-    this.ring.rotation.set(0, -0.24, 0);
     this.scene.add(this.ring);
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
@@ -368,6 +365,8 @@ export class RingViewer {
   }
   update(state) {
     this.pauseForInteraction();
+    const realign = this.currentView === "signature" && this.stoneCount !== state.stoneCount;
+    this.stoneCount = state.stoneCount;
     this.clearModel();
     const model = buildRing(state);
     this.ring.add(...model.children);
@@ -411,8 +410,8 @@ export class RingViewer {
     const changedSize =
       !previousSize ||
       previousSize.distanceTo(bounds.getSize(new THREE.Vector3())) > 0.08;
-    if (changedSize || this.currentView === "detail")
-      this.frameView(this.currentView, Boolean(previousSize));
+    if (realign || changedSize || this.currentView === "detail")
+      this.frameView(this.currentView, Boolean(previousSize) && !realign);
     this.renderer.shadowMap.needsUpdate = true;
     this.dirty = true;
     this.renderScene();
@@ -439,9 +438,16 @@ export class RingViewer {
     const damping = this.controls.enableDamping;
     this.controls.enableDamping = false;
     this.controls.update(0);
+    // A side-biased camera makes level pairs appear vertically staggered.
+    let view = views[name] || views.signature;
+    if (name === "signature" && this.stoneCount === 2) view = [0, 6.5, 8.9];
+    if (name === "signature" && this.stoneCount === 3) {
+      // Sight along the girdles, compensating for the shorter preview lens.
+      view = [0, Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.4)), 1];
+    }
     const direction = keepAngle
       ? this.camera.position.clone().sub(this.controls.target).normalize()
-      : new THREE.Vector3(...(views[name] || views.signature)).normalize();
+      : new THREE.Vector3(...view).normalize();
     const right = new THREE.Vector3()
       .crossVectors(this.camera.up, direction)
       .normalize();

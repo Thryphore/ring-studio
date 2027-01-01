@@ -178,10 +178,10 @@ const fragmentShader = /* glsl */ `
 
   vec3 studio(vec3 localDirection) {
     vec3 d = toWorld(localDirection);
-    vec3 light = studioRadiance(d, uNoir) * 0.68;
+    vec3 light = studioRadiance(d, uNoir) * 0.74;
     // The dark lens reflected by the pavilion moves with the viewer.
-    float lens = smoothstep(0.955, 0.987, dot(localDirection, normalize(vCamera)));
-    light = mix(light, vec3(0.012, 0.016, 0.024), lens);
+    float lens = smoothstep(0.918, 0.984, dot(localDirection, normalize(vCamera)));
+    light = mix(light, vec3(0.006, 0.008, 0.014), lens);
     float mountReflection = (1.0 - smoothstep(-0.85, -0.15, d.y)) * 0.08;
     float bezelWall = (1.0 - smoothstep(-0.20, 0.16, d.y)) * uBezelEnclosure;
     vec3 wallTint = uMetalTint * mix(0.80, 0.48, bezelWall);
@@ -225,7 +225,7 @@ const fragmentShader = /* glsl */ `
     vec3 throughput = vec3(transmitted);
     vec3 result = vec3(0.0);
 
-    for (int bounce = 0; bounce < 7; bounce++) {
+    for (int bounce = 0; bounce < 8; bounce++) {
       vec3 hit, outwardNormal;
       float distance;
       if (!nextFacet(origin, ray, hit, outwardNormal, distance)) break;
@@ -267,6 +267,15 @@ const fragmentShader = /* glsl */ `
       traceInternal(incoming, normal, 2.437, transmitted) * vec3(0.04, 0.00, 0.44);
 
     vec3 radiance = surface + internal;
+    // Deepen mid-gray facet returns while keeping spectral highlights, so
+    // crown and table facets read as cut crystal instead of milky glass.
+    float luma = max(dot(radiance, vec3(0.2126, 0.7152, 0.0722)), 1e-5);
+    float contrasted = pow(luma, 1.26) * 1.16;
+    radiance *= contrasted / luma;
+    // Quiet the table's broad studio reflection so pavilion contrast
+    // remains readable from the hero and detail cameras.
+    float tableQuiet = smoothstep(0.78, 0.98, normal.y) * smoothstep(0.28, 0.82, cosIn);
+    radiance *= mix(1.0, 0.86, tableQuiet);
     gl_FragColor = vec4(radiance, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

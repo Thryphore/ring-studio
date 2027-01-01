@@ -101,7 +101,7 @@ export function createDiamondGlints(cutGeometry) {
         vAngle = aAngle;
         vec4 mv = viewMatrix * world;
         float scale = length(modelMatrix[0].xyz);
-        gl_PointSize = clamp(scale * 0.125 * projectionMatrix[1][1] * uViewportHeight / max(0.1, -mv.z), 1.0, 136.0);
+        gl_PointSize = clamp(scale * 0.148 * projectionMatrix[1][1] * uViewportHeight / max(0.1, -mv.z), 1.0, 152.0);
         gl_Position = projectionMatrix * mv;
       }
     `,

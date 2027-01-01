@@ -42,10 +42,10 @@ export function outlineLength(points) {
 }
 
 export function settingSpecs(state, bandTop) {
-  // The open V head leaves room beneath the culet for its arms to converge
-  // directly into the shank. Gallery heads keep their existing lower seating.
+  // Allow the single head's arms to meet below the culet, including when
+  // they carry a gallery. Keep side stones close to the curved shank.
   const culetClearance =
-    state.stoneCount === 1 && state.basket === "None" ? 0.16 : 0.045;
+    state.stoneCount === 1 ? 0.16 : 0.045;
   const bandSurface = (x) =>
     Math.max(
       bandTop - 0.32,
@@ -81,10 +81,12 @@ export function settingSpecs(state, bandTop) {
     state.basket === "Halo" ? 0.144 : state.basket === "Bezel" ? 0.065 : 0.015;
   const clearance = rim * 2 + 0.025;
   if (state.stoneCount === 2) {
-    const gap = (center.halfWidth + second.halfWidth + clearance) / 2;
+    // Center the combined outline, including when the two widths differ.
+    // Both tables face straight up and share the shank's center plane.
+    const halfGap = clearance / 2;
     const pair = [
-      make(state.shape, state.carat, -gap, -0.09, 0.08),
-      make(state.secondShape, state.secondCarat, gap, 0.09, -0.08),
+      make(state.shape, state.carat, -second.halfWidth - halfGap),
+      make(state.secondShape, state.secondCarat, center.halfWidth + halfGap),
     ];
     if (state.stoneElevation === "Level set") {
       const table = Math.max(
@@ -102,31 +104,52 @@ export function settingSpecs(state, bandTop) {
     return pair;
   }
   const third = make(state.thirdShape, state.thirdCarat);
+  const roundTrio =
+    state.basket === "Basket" &&
+    [center, second, third].every((spec) => spec.shape === "Round");
+  // A tall center V clears the inner tips of the two sloping baskets.
+  if (roundTrio) center.position.y += 0.18;
+  const sideTilt = roundTrio ? 0.52 : 0.32;
+  const sideGap = roundTrio ? 0.005 : clearance;
   const tiltedRim = (spec) =>
     state.basket === "Bezel" ? spec.depth * 0.34 * Math.sin(0.32) + 0.015 : 0;
-  return [
+  const trilogy = [
     center,
     make(
       state.secondShape,
       state.secondCarat,
       -center.halfWidth -
-        second.halfWidth * Math.cos(0.32) -
-        clearance -
+        second.halfWidth * Math.cos(sideTilt) -
+        sideGap -
         tiltedRim(second),
       0,
-      0.32,
+      sideTilt,
     ),
     make(
       state.thirdShape,
       state.thirdCarat,
       center.halfWidth +
-        third.halfWidth * Math.cos(0.32) +
-        clearance +
+        third.halfWidth * Math.cos(sideTilt) +
+        sideGap +
         tiltedRim(third),
       0,
-      -0.32,
+      -sideTilt,
     ),
   ];
+  // Bring the side girdles up toward the center pavilion.
+  if (state.basket === "Basket") {
+    for (const side of trilogy.slice(1)) {
+      const rise = THREE.MathUtils.clamp(
+        center.position.y -
+          center.depth * (roundTrio ? 0.74 : 0.36) -
+          side.position.y,
+        0,
+        side.depth * (roundTrio ? 0.85 : 0.55),
+      );
+      side.position.y += rise;
+    }
+  }
+  return trilogy;
 }
 
 export function prongAngles(shape, style, { solitaire = false } = {}) {
@@ -228,10 +251,9 @@ function galleryGeometry(path, profile) {
   return geometry;
 }
 
-// A hollow, flared bearing joins the arms around the culet. Only a central
-// bearing extends down into the shank; side heads join through the gallery.
-export function basketFootGeometry(spec, central) {
-  const bottom = central ? -0.065 : -0.012;
+// A hollow, flared bearing joins each set of arms directly to the shank.
+export function basketFootGeometry(spec) {
+  const bottom = -0.065;
   const profile = new THREE.Shape();
   profile.moveTo(0.23, 0.031);
   profile.quadraticCurveTo(0.25, 0.057, 0.19, 0.057);

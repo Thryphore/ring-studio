@@ -27,8 +27,8 @@ export const studioRadianceGLSL = /* glsl */ `
     vec3 d = normalize(direction);
     float ceiling = smoothstep(-0.65, 0.90, d.y);
     #ifdef METAL_STUDIO
-      vec3 studioAmbient = mix(vec3(0.072, 0.064, 0.055), vec3(0.35, 0.38, 0.45), ceiling);
-      vec3 noirAmbient = mix(vec3(0.028, 0.032, 0.034), vec3(0.16, 0.19, 0.23), ceiling);
+      vec3 studioAmbient = mix(vec3(0.058, 0.052, 0.044), vec3(0.32, 0.35, 0.42), ceiling);
+      vec3 noirAmbient = mix(vec3(0.022, 0.026, 0.028), vec3(0.14, 0.17, 0.21), ceiling);
       vec3 light = mix(studioAmbient, noirAmbient, noir);
       // A curved sweep of white card below the product and a black flag
       // above it make long, unbroken reflections along the inside wall.
@@ -41,35 +41,35 @@ export const studioRadianceGLSL = /* glsl */ `
       // Diamonds need deep dark contrast zones between bright light panels
       // (including natural overhead camera/viewer obstruction) so pavilion
       // arrows and individual facets read crisp instead of milky pale gray.
-      vec3 studioAmbient = mix(vec3(0.046, 0.052, 0.066), vec3(0.22, 0.24, 0.28), ceiling);
-      vec3 noirAmbient = mix(vec3(0.022, 0.026, 0.035), vec3(0.12, 0.14, 0.17), ceiling);
+      vec3 studioAmbient = mix(vec3(0.022, 0.026, 0.036), vec3(0.145, 0.158, 0.188), ceiling);
+      vec3 noirAmbient = mix(vec3(0.012, 0.015, 0.022), vec3(0.08, 0.095, 0.12), ceiling);
       vec3 light = mix(studioAmbient, noirAmbient, noir);
       // Broken diffuser around the pavilion: broad white reflections
       // alternate with dark seams as different facets return the light.
       float slats = abs(fract(atan(d.z, d.x) * (9.0 / 6.2831853) + 0.2 * d.y) - 0.5);
-      float tent = smoothstep(0.30, 0.38, slats) * (1.0 - smoothstep(0.78, 0.96, abs(d.y)));
-      light += vec3(0.82, 0.85, 0.90) * tent * mix(1.0, 0.65, noir);
+      float tent = smoothstep(0.33, 0.40, slats) * (1.0 - smoothstep(0.78, 0.96, abs(d.y)));
+      light += vec3(1.08, 1.12, 1.18) * tent * mix(1.0, 0.65, noir);
     #endif
     float panelGain = mix(1.0, 1.12, noir);
     // The main softbox is high and to the left, with a quieter right fill.
-    light += vec3(2.3, 2.20, 1.95) * panelGain * graduatedPanel(d, vec3(-3.5, 8.0, 4.5), vec2(0.30, 0.52), 0.05);
-    light += vec3(1.45, 1.50, 1.55) * panelGain * graduatedPanel(d, vec3(4.0, 1.4, 2.0), vec2(0.22, 0.68), 0.04);
-    light += vec3(2.0, 1.85, 1.55) * panelGain * lightPanel(d, vec3(-1.0, 1.5, 4.0), vec2(0.025, 0.55), 0.014);
-    light += vec3(1.4, 1.32, 1.16) * mix(1.0, 0.72, noir) * graduatedPanel(d, vec3(-2.5, -2.0, 4.5), vec2(0.30, 0.38), 0.08);
-    light += vec3(3.8, 3.85, 4.0) * mix(1.0, 1.22, noir) * lightPanel(d, vec3(2.5, 3.0, -4.0), vec2(0.035, 0.58), 0.018);
-    light += vec3(1.15, 1.20, 1.25) * panelGain * lightPanel(d, vec3(-1.0, 1.4, -2.8), vec2(0.46, 0.10), 0.035);
+    light += vec3(2.55, 2.42, 2.12) * panelGain * graduatedPanel(d, vec3(-3.5, 8.0, 4.5), vec2(0.28, 0.50), 0.042);
+    light += vec3(1.55, 1.60, 1.66) * panelGain * graduatedPanel(d, vec3(4.0, 1.4, 2.0), vec2(0.20, 0.64), 0.034);
+    light += vec3(2.25, 2.08, 1.72) * panelGain * lightPanel(d, vec3(-1.0, 1.5, 4.0), vec2(0.022, 0.55), 0.012);
+    light += vec3(1.45, 1.36, 1.18) * mix(1.0, 0.72, noir) * graduatedPanel(d, vec3(-2.5, -2.0, 4.5), vec2(0.28, 0.36), 0.07);
+    light += vec3(4.15, 4.20, 4.35) * mix(1.0, 1.22, noir) * lightPanel(d, vec3(2.5, 3.0, -4.0), vec2(0.030, 0.58), 0.014);
+    light += vec3(1.22, 1.28, 1.34) * panelGain * lightPanel(d, vec3(-1.0, 1.4, -2.8), vec2(0.44, 0.09), 0.030);
     // A tall side strip stays recognizable in the curved band and the gem's
     // internal reflections, including as the back of the ring turns into view.
-    light += vec3(1.9, 2.0, 2.15) * mix(1.0, 1.18, noir) * graduatedPanel(d, vec3(-4.5, 2.0, -2.2), vec2(0.080, 0.70), 0.018);
+    light += vec3(2.15, 2.25, 2.40) * mix(1.0, 1.18, noir) * graduatedPanel(d, vec3(-4.5, 2.0, -2.2), vec2(0.070, 0.70), 0.014);
     // Deeper reflection cards define the curved metal and individual facets.
     float negativeFill = lightPanel(d, vec3(-4.0, 0.0, -0.5), vec2(0.16, 0.72), 0.055);
-    light *= 1.0 - negativeFill * mix(0.62, 0.76, noir);
+    light *= 1.0 - negativeFill * mix(0.70, 0.82, noir);
     float frontCard = lightPanel(d, vec3(0.6, 0.15, 4.5), vec2(0.15, 0.46), 0.04);
-    light *= 1.0 - frontCard * mix(0.62, 0.76, noir);
+    light *= 1.0 - frontCard * mix(0.70, 0.82, noir);
     // Shape the low reflections without raising the controlled light panels.
     float luminance = dot(light, vec3(0.2126, 0.7152, 0.0722));
-    float shadowWeight = 1.0 - smoothstep(0.0, 0.85, luminance);
-    light *= 1.0 - mix(0.32, 0.44, noir) * shadowWeight;
+    float shadowWeight = 1.0 - smoothstep(0.0, 0.78, luminance);
+    light *= 1.0 - mix(0.40, 0.50, noir) * shadowWeight;
     #ifdef METAL_STUDIO
       // Broad silk panels illuminate the inside and underside of the shank.
       // Their falloff supplies curved gradients between the narrow strips,
@@ -81,27 +81,27 @@ export const studioRadianceGLSL = /* glsl */ `
       // recognizable reflected shapes instead of an evenly lit gold fill.
       float frontFlag = lightPanel(d, vec3(3.2, 0.4, 4.0), vec2(0.065, 0.72), 0.015);
       float backFlag = lightPanel(d, vec3(-3.5, 0.6, -3.8), vec2(0.10, 0.80), 0.025);
-      light *= 1.0 - max(frontFlag * 0.60, backFlag * 0.52);
-      light += vec3(3.3, 3.15, 2.8) * mix(1.0, 1.18, noir) * graduatedPanel(d, vec3(4.1, 0.5, 3.1), vec2(0.045, 0.68), 0.012);
+      light *= 1.0 - max(frontFlag * 0.68, backFlag * 0.60);
+      light += vec3(3.55, 3.38, 2.95) * mix(1.0, 1.18, noir) * graduatedPanel(d, vec3(4.1, 0.5, 3.1), vec2(0.040, 0.68), 0.010);
       // Reflection-only strip cards make the polished metal read as glossy.
       // Diamond rays retain the calibrated, restrained studio highlights.
-      light += vec3(3.8, 3.4, 2.4) * mix(1.0, 1.08, noir) * graduatedPanel(d, vec3(2.8, -4.5, 3.4), vec2(0.090, 0.76), 0.025);
-      light += vec3(2.8, 2.45, 1.65) * lightPanel(d, vec3(-2.5, -2.0, 4.5), vec2(0.025, 0.42), 0.009);
+      light += vec3(4.05, 3.60, 2.50) * mix(1.0, 1.08, noir) * graduatedPanel(d, vec3(2.8, -4.5, 3.4), vec2(0.080, 0.76), 0.020);
+      light += vec3(3.05, 2.65, 1.75) * lightPanel(d, vec3(-2.5, -2.0, 4.5), vec2(0.022, 0.42), 0.008);
     #endif
     #ifndef METAL_STUDIO
       // Crisp ring of upper-hemisphere jewelry lamps produces high-contrast
       // scintillation and spectral fire across crown and pavilion facets.
-      light += vec3(2.6, 2.65, 2.8) * lightPanel(d, vec3(2.8, 5.2, 2.6), vec2(0.16, 0.24), 0.025);
-      light += vec3(2.2, 2.15, 2.0) * lightPanel(d, vec3(-3.8, 4.6, -2.8), vec2(0.14, 0.22), 0.025);
-      light += vec3(2.0, 2.08, 2.2) * lightPanel(d, vec3(0.4, 5.0, -3.6), vec2(0.18, 0.16), 0.025);
+      light += vec3(3.05, 3.10, 3.28) * lightPanel(d, vec3(2.8, 5.2, 2.6), vec2(0.14, 0.22), 0.020);
+      light += vec3(2.55, 2.48, 2.30) * lightPanel(d, vec3(-3.8, 4.6, -2.8), vec2(0.12, 0.20), 0.020);
+      light += vec3(2.35, 2.42, 2.55) * lightPanel(d, vec3(0.4, 5.0, -3.6), vec2(0.16, 0.14), 0.020);
       // Keep the deepest dark-crystal facets rich slate instead of flat ink-black.
-      light = max(light, mix(vec3(0.025, 0.030, 0.042), vec3(0.015, 0.018, 0.024), noir));
+      light = max(light, mix(vec3(0.010, 0.013, 0.020), vec3(0.007, 0.009, 0.014), noir));
       // Small bright sources produce brief internal facet flashes as the
       // diamond moves, without lifting its broad reflections to white.
-      light += vec3(6.2, 6.0, 5.5) * pow(max(dot(d, normalize(vec3(-3.5, 8.0, 4.5))), 0.0), 1100.0);
-      light += vec3(4.2, 4.6, 5.6) * pow(max(dot(d, normalize(vec3(4.0, 1.4, 2.0))), 0.0), 1300.0);
-      light += vec3(5.4, 5.5, 6.2) * pow(max(dot(d, normalize(vec3(2.5, 3.0, -4.0))), 0.0), 1000.0);
-      light += vec3(4.8, 4.7, 4.4) * pow(max(dot(d, normalize(vec3(2.2, 6.0, 2.0))), 0.0), 1200.0);
+      light += vec3(7.4, 7.1, 6.5) * pow(max(dot(d, normalize(vec3(-3.5, 8.0, 4.5))), 0.0), 1100.0);
+      light += vec3(5.0, 5.5, 6.6) * pow(max(dot(d, normalize(vec3(4.0, 1.4, 2.0))), 0.0), 1300.0);
+      light += vec3(6.4, 6.5, 7.3) * pow(max(dot(d, normalize(vec3(2.5, 3.0, -4.0))), 0.0), 1000.0);
+      light += vec3(5.6, 5.5, 5.1) * pow(max(dot(d, normalize(vec3(2.2, 6.0, 2.0))), 0.0), 1200.0);
     #endif
     float glint = pow(max(dot(d, normalize(vec3(-3.0, 5.0, 4.0))), 0.0), 1600.0);
     return light + vec3(8.5, 8.1, 7.3) * glint;

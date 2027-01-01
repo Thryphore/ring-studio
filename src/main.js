@@ -197,6 +197,8 @@ function change(key, value, { live = false } = {}) {
     if (value === 3 && state.stoneCount !== 3) {
       if (state.basket === "None") state.basket = "Basket";
       state.cathedral = "Cathedral";
+    } else if (value === 2 && state.stoneCount === 3) {
+      state.cathedral = "None";
     }
     state.stoneCount = value;
   } else if (key === "width")
@@ -228,30 +230,6 @@ document
     (button) => (button.onclick = () => setBackdrop(button.dataset.backdrop)),
   );
 
-function setLightLevel(value) {
-  const numeric = Number(value);
-  const level = Number.isFinite(numeric)
-    ? Number(clamp(numeric, 0.2, 3, 0.05).toFixed(2))
-    : DEFAULT_LIGHT_LEVEL;
-  const slider = $("light-level");
-  slider.value = level;
-  slider.style.setProperty("--progress", `${((level - 0.2) / 2.8) * 100}%`);
-  slider.setAttribute("aria-valuetext", `Light level ${level.toFixed(2)}`);
-  $("light-level-value").value = level.toFixed(2);
-  viewer?.setLightLevel(level);
-  try {
-    sessionStorage.setItem("aurelle-light-level", String(level));
-    sessionStorage.setItem(
-      "aurelle-light-default",
-      String(DEFAULT_LIGHT_LEVEL),
-    );
-  } catch {}
-}
-$("light-level").addEventListener("input", (event) =>
-  setLightLevel(event.target.value),
-);
-$("reset-light").onclick = () => setLightLevel(DEFAULT_LIGHT_LEVEL);
-
 function startViewer() {
   if (viewer) {
     viewer.resize();
@@ -280,20 +258,11 @@ function startViewer() {
     mode = sessionStorage.getItem("aurelle-backdrop") || mode;
   } catch {}
   setBackdrop(mode);
-  let lightLevel = DEFAULT_LIGHT_LEVEL;
+  viewer?.setLightLevel(DEFAULT_LIGHT_LEVEL);
   try {
-    const savedLight = sessionStorage.getItem("aurelle-light-level");
-    const savedDefault = Number(
-      sessionStorage.getItem("aurelle-light-default"),
-    );
-    if (
-      savedDefault === DEFAULT_LIGHT_LEVEL &&
-      savedLight !== null &&
-      savedLight.trim() !== ""
-    )
-      lightLevel = savedLight;
+    sessionStorage.removeItem("aurelle-light-level");
+    sessionStorage.removeItem("aurelle-light-default");
   } catch {}
-  setLightLevel(lightLevel);
 }
 function enterStudio(next) {
   state = sanitize(next);
@@ -771,9 +740,10 @@ function applyPrompt() {
     state.secondStoneCustomized = state.thirdStoneCustomized = false;
     state.basket = "Basket";
     state.cathedral = "Cathedral";
-  } else if (/\b(toi et moi|two[ -]?stone)\b/.test(text))
+  } else if (/\b(toi et moi|two[ -]?stone)\b/.test(text)) {
     set("stoneCount", 2, "two stones");
-  else if (/\bsolitaire\b/.test(text)) {
+    state.stoneElevation = "Level set";
+  } else if (/\bsolitaire\b/.test(text)) {
     state.stoneCount = 1;
     state.basket = "None";
     applied.push("solitaire");

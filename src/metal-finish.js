@@ -36,25 +36,15 @@ function addSettingReflections(shader, settings) {
         ),
     ),
   };
-  const varying = `varying vec4 vSetting[${settings.length}];`;
-  shader.vertexShader = shader.vertexShader
+  // Head positions are constant across the draw. Keep them in uniforms so
+  // multi-stone shanks don't exhaust the GPU's varying slots with shadows on.
+  shader.fragmentShader = shader.fragmentShader
     .replace(
       "#include <common>",
       `#include <common>
-      uniform vec4 uSettings[${settings.length}];
-      ${varying}`,
+      uniform mat4 modelViewMatrix;
+      uniform vec4 uSettings[${settings.length}];`,
     )
-    .replace(
-      "#include <begin_vertex>",
-      /* glsl */ `
-      #include <begin_vertex>
-      for (int i = 0; i < ${settings.length}; i++) {
-        vSetting[i] = vec4((modelViewMatrix * vec4(uSettings[i].xyz, 1.0)).xyz, uSettings[i].w);
-      }
-    `,
-    );
-  shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", `#include <common>\n${varying}`)
     .replace(
       "#include <lights_fragment_maps>",
       /* glsl */ `
@@ -62,8 +52,8 @@ function addSettingReflections(shader, settings) {
       vec3 reflectedRay = reflect(-geometryViewDir, geometryNormal);
       float blocked = 0.0;
       for (int i = 0; i < ${settings.length}; i++) {
-        vec3 toHead = vSetting[i].xyz + vViewPosition;
-        float radius = vSetting[i].w;
+        vec3 toHead = (modelViewMatrix * vec4(uSettings[i].xyz, 1.0)).xyz + vViewPosition;
+        float radius = uSettings[i].w;
         float along = max(dot(toHead, reflectedRay), 0.0);
         float miss = length(toHead - along * reflectedRay) / radius;
         float coverage = smoothstep(0.0, radius, along) * (1.0 - smoothstep(0.62, 1.18, miss));
@@ -81,7 +71,7 @@ export function createMetalMaterial(color, finish, settings = []) {
   const rose = /Rose/.test(finish);
   const platinum = finish === "Platinum";
   // Calibrate reflected alloy colors in linear space so every precious metal
-  // reads authentically under the 1.90 studio exposure without washing out.
+  // reads authentically under the 3.50 studio exposure without washing out.
   const alloyReflectance = {
     "14k Yellow": [1.0, 0.63, 0.24],
     "18k Yellow": [1.0, 0.56, 0.17],
@@ -96,8 +86,8 @@ export function createMetalMaterial(color, finish, settings = []) {
       ? new THREE.Color().setRGB(...alloyReflectance)
       : color,
     metalness: 1,
-    roughness: yellow ? 0.068 : platinum ? 0.075 : rose ? 0.078 : 0.088,
-    envMapIntensity: yellow ? 1.1 : rose ? 1.18 : platinum ? 1.15 : 1.12,
+    roughness: yellow ? 0.082 : platinum ? 0.088 : rose ? 0.092 : 0.096,
+    envMapIntensity: yellow ? 1.14 : rose ? 1.20 : platinum ? 1.24 : 1.16,
     clearcoat: 0,
   });
   material.onBeforeCompile = (shader) => {
@@ -142,6 +132,6 @@ export function createMetalMaterial(color, finish, settings = []) {
     if (settings.length) addSettingReflections(shader, settings);
   };
   material.customProgramCacheKey = () =>
-    `studio-soft-frost-v3-${settings.length}`;
+    `studio-soft-frost-v4-${settings.length}`;
   return material;
 }

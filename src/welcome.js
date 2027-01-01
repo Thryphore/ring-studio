@@ -99,12 +99,16 @@ export function createWelcome(root, { onComplete, onCancel, icons }) {
     if (token !== generation || step !== 1 || root.hidden) return;
     const host = document.createElement("div");
     host.style.cssText =
-      "position:fixed;left:-9999px;top:0;width:300px;height:210px;pointer-events:none";
+      "position:fixed;left:-9999px;top:0;width:240px;height:240px;pointer-events:none";
     document.body.append(host);
     let renderer;
     try {
       renderer = new RingViewer(host);
-      renderer.renderer.setPixelRatio(1);
+      // Direct-to-canvas cards skip the designer's HDR finishing pass.
+      renderer.setLightLevel(1.12);
+      renderer.renderer.setPixelRatio(1.5);
+      renderer.camera.fov = 18;
+      renderer.camera.updateProjectionMatrix();
       renderer.resize();
       renderer.renderer.setAnimationLoop(null);
       for (const style of styles) {
@@ -113,7 +117,14 @@ export function createWelcome(root, { onComplete, onCancel, icons }) {
         if (!cache.has(key)) {
           renderer.update(
             applyStyle(
-              { ...defaults, metal, headMetal: metal, bandMetal: metal },
+              {
+                ...defaults,
+                metal,
+                headMetal: metal,
+                bandMetal: metal,
+                // The display set uses a 6.4 mm round in every style.
+                carat: 1,
+              },
               style.label,
             ),
           );

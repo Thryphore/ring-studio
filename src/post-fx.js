@@ -345,7 +345,7 @@ export class JewelryPostFX {
       name: "Jewelry Bloom Extract",
       uniforms: {
         tScene: { value: this.sceneTarget.texture },
-        uThreshold: { value: 1.18 },
+        uThreshold: { value: 1.12 },
         uKnee: { value: 0.45 },
       },
       vertexShader: fullscreenVertex,
@@ -378,7 +378,7 @@ export class JewelryPostFX {
         uBloomStrength: { value: 0.24 },
         uOuterBloomGain: { value: 0.55 },
         uAoStrength: { value: 0.82 },
-        uExposure: { value: 1.9 },
+        uExposure: { value: 3.5 },
       },
       vertexShader: fullscreenVertex,
       fragmentShader: compositeFragment,
@@ -506,7 +506,7 @@ export class JewelryPostFX {
       this.runQuad(this.aoBlurMaterial, this.aoBlurV);
 
       // 4. Tight 4-mip optical HDR bloom on peak diamond glints & highlights.
-      this.brightMaterial.uniforms.uThreshold.value = noir ? 1.08 : 1.24;
+      this.brightMaterial.uniforms.uThreshold.value = noir ? 1.02 : 1.14;
       this.runQuad(this.brightMaterial, this.bloomBright);
 
       let source = this.bloomBright.texture;
@@ -524,10 +524,10 @@ export class JewelryPostFX {
       }
 
       // 5. Final composite: multi-bounce metallic AO + bloom + ACES + sRGB.
-      this.compositeMaterial.uniforms.uBloomStrength.value = noir ? 0.16 : 0.09;
+      this.compositeMaterial.uniforms.uBloomStrength.value = noir ? 0.20 : 0.14;
       this.compositeMaterial.uniforms.uOuterBloomGain.value = noir
-        ? 0.92
-        : 0.48;
+        ? 0.98
+        : 0.58;
       this.compositeMaterial.uniforms.uAoStrength.value = noir ? 0.88 : 0.78;
       this.compositeMaterial.uniforms.uExposure.value = r.toneMappingExposure;
       r.setRenderTarget(null);

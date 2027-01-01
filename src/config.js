@@ -47,7 +47,7 @@ export const defaults = {
   thirdShape: "Round",
   thirdCarat: 0.5,
   thirdStoneCustomized: false,
-  stoneElevation: "Tiered",
+  stoneElevation: "Level set",
   origin: "Natural",
   basket: "None",
   prongCount: "4 Classic",
@@ -120,12 +120,17 @@ export const styles = [
   {
     label: "Full Pavé",
     copy: "Ornate and detailed",
-    changes: { paveStyle: "Petite French", paveCoverage: "Full band" },
+    changes: {
+      basket: "Hidden halo",
+      prongPave: "Pavé",
+      paveStyle: "Petite French",
+      paveCoverage: "Full band",
+    },
   },
   {
     label: "Toi et Moi",
     copy: "Romantic and symbolic",
-    changes: { stoneCount: 2, basket: "Basket" },
+    changes: { stoneCount: 2, basket: "Basket", stoneElevation: "Level set" },
   },
   {
     label: "Three Stone",
@@ -173,16 +178,16 @@ export function ringName(s) {
       ? "Toi et Moi"
       : s.stoneCount === 3
         ? "Trilogy"
-        : s.basket === "Halo"
-          ? "Halo"
-          : s.basket === "Hidden halo"
-            ? "Hidden Halo"
-            : s.basket === "Bezel"
-              ? "Bezel"
-              : s.cathedral === "Cathedral"
-                ? "Cathedral"
-                : s.paveCoverage === "Full band" && s.paveStyle !== "None"
-                  ? "Pavé"
+        : s.paveCoverage === "Full band" && s.paveStyle !== "None"
+          ? "Full Pavé"
+          : s.basket === "Halo"
+            ? "Halo"
+            : s.basket === "Hidden halo"
+              ? "Hidden Halo"
+              : s.basket === "Bezel"
+                ? "Bezel"
+                : s.cathedral === "Cathedral"
+                  ? "Cathedral"
                   : "Solitaire";
   return `The ${s.shapeDeferred ? "" : s.shape + " "}${style}`;
 }
@@ -193,6 +198,8 @@ export function applyStyle(state, label) {
   return syncMatchingStone({
     ...state,
     stoneCount: 1,
+    stoneElevation: defaults.stoneElevation,
+    prongPave: defaults.prongPave,
     basket: "None",
     cathedral: "None",
     paveStyle: "None",
