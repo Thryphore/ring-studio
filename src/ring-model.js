@@ -376,28 +376,26 @@ export function buildRing(s) {
     return tube(points, thickness, headMetal, group, true);
   };
   const armRadius = (u, body, tip, length) => {
-    const flare = THREE.MathUtils.smoothstep(u, 0, 0.34);
-    const base = THREE.MathUtils.lerp(
-      body * (openSolitaire ? 0.6 : 0.76),
-      body,
-      flare,
-    );
-    const radius = THREE.MathUtils.lerp(
-      base,
-      tip,
-      THREE.MathUtils.smoothstep(u, 0.46, 0.94),
-    );
-    // Sweep the point of a claw as part of the arm so the polished surface
-    // flows over the girdle without a separate bead or seam at the bend.
+    // Prongs are uniform-gauge rods from the shank root to the girdle,
+    // like the reference: full body radius from u = 0, no root flare.
+    // Only the very end is shaped — a claw pinches to a point over the
+    // last tip * 3.9 of arc, and a Rounded/Tab tip necks to tip in the
+    // final 14% so its tip piece sits on a matching neck. Petite Claw
+    // therefore only shortens and sharpens that point; it never thins
+    // the body.
     const remaining = (1 - u) * length;
-    return claw
-      ? radius *
-          THREE.MathUtils.lerp(
-            0.14,
-            1,
-            THREE.MathUtils.smoothstep(remaining, 0, tip * 3.9),
-          )
-      : radius;
+    if (claw) {
+      return body * THREE.MathUtils.lerp(
+        (tip * 0.14) / body,
+        1,
+        THREE.MathUtils.smoothstep(remaining, 0, tip * 3.9),
+      );
+    }
+    return THREE.MathUtils.lerp(
+      body,
+      tip,
+      THREE.MathUtils.smoothstep(u, 0.86, 1),
+    );
   };
   const taperedArm = (curve, bodyRadius, tipRadius, group) => {
     const segments = 96,
@@ -443,7 +441,7 @@ export function buildRing(s) {
     // Solitaire roots begin inside the shank and share a single V-shaped
     // foot. Exposed root caps would add a bead at that otherwise smooth join.
     if (!openSolitaire)
-      roundCap(curve.getPointAt(0), bodyRadius * 0.76, headMetal, group);
+      roundCap(curve.getPointAt(0), bodyRadius, headMetal, group);
   };
   const melee = (spec, group, hidden = false) => {
     const tiny = hidden ? 0.054 : single ? 0.09 : 0.061;
@@ -577,18 +575,17 @@ export function buildRing(s) {
         const x = ox * spec.scale,
           z = oz * spec.scale;
         const petite = s.prongTips === "Petite Claw";
-        // Keep small side-stone claws delicate while giving the main setting
-        // the fuller, softly tapered metal of a cast and polished prong.
+        // Body gauge depends only on the stone/head (via prongScale), never
+        // on the tip style. Petite Claw changes only tipRadius below, so
+        // its prongs are the same rods with a smaller point.
         const prongScale = THREE.MathUtils.clamp(
           Math.sqrt(spec.scale / 0.53),
           0.65,
           1.3,
         );
-        const bodyRadius =
-          (single || trilogy ? (petite ? 0.065 : 0.102) : petite ? 0.057 : 0.081) *
-          prongScale;
+        const bodyRadius = (single || trilogy ? 0.082 : 0.065) * prongScale;
         const tipRadius =
-          (single || trilogy ? (petite ? 0.039 : 0.060) : petite ? 0.033 : 0.045) *
+          (single || trilogy ? (petite ? 0.031 : 0.048) : petite ? 0.026 : 0.036) *
           prongScale;
         const radial = V(x, 0, z).normalize();
         const curve = prongPath(
@@ -603,10 +600,10 @@ export function buildRing(s) {
         );
         if (trilogy) {
           // Converge in one V below the pavilion instead of four splayed
-          // posts. Keep the calibrated bend and contact at the crown.
+          // posts. The straight shaft from the converged root to the
+          // girdle point already forms the V; keep the crown contact
+          // untouched.
           curve.points[0].copy(seat).addScaledVector(radial, bodyRadius * 0.35);
-          curve.points[2].addScaledVector(radial, bodyRadius * 0.55);
-          curve.points[1].lerpVectors(curve.points[0], curve.points[2], 0.56);
         } else curve.points[0].x += seat.x;
         taperedArm(curve, bodyRadius, tipRadius, group);
         const end = curve.getPointAt(1);
@@ -637,7 +634,9 @@ export function buildRing(s) {
             const seatOffset =
               armRadius(t, bodyRadius, tipRadius, curve.getLength()) * 0.98;
             point.addScaledVector(direction, seatOffset);
-            gem("Round", petite ? 0.021 : 0.027, point, group, direction);
+            // Pavé stones sit on the uniform body, so their size follows
+            // the body (prongScale via seatOffset), not the tip style.
+            gem("Round", 0.027, point, group, direction);
           }
       }
       // Gallery collet: a ring under the pavilion, tucked behind the
@@ -656,7 +655,7 @@ export function buildRing(s) {
           0.65,
           1.3,
         );
-        const colletBody = (single || trilogy ? 0.102 : 0.081) * colletScale;
+        const colletBody = (single || trilogy ? 0.082 : 0.065) * colletScale;
         // Elliptical gallery hugging the pavilion at 45% depth: a circular
         // ring sticks out past the narrow sides of elongated stones.
         const gallery = mesh(

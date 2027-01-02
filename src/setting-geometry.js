@@ -321,24 +321,54 @@ export function prongPath(spec, planes, radial, rootY, body, tip, open, claw) {
     Math.min(...crown.map((p) => (p.offset - p.r * r) / p.y));
   const rim = radiusAt(0);
   const point = (r, y) => new THREE.Vector3(r * radial.x, y, r * radial.z);
-  const belly = (fraction, flare) => {
-    const y = -spec.depth * fraction;
-    return point(Math.max(rim * flare, radiusAt(y) + body * 0.86), y);
-  };
+  const rootR = open
+    ? body * 0.45
+    : 0.2 / Math.hypot(radial.x / spec.halfWidth, radial.z / spec.halfLength);
+  // Straight shaft from the shank root to the girdle, rising at one
+  // constant angle and turning only once, at the crown. The slope is the
+  // shallowest one that keeps a uniform 0.72 * body radial clearance from
+  // the pavilion facet planes, so the arm runs parallel to the pavilion
+  // instead of hugging it with a mid-shaft belly. The margin is the
+  // tightest that still keeps the tube's centreline clear of the facet
+  // plane at the pavilion's widest point (the tube grazes the facet as
+  // the prong grips it, as it did before the straight-shaft change, but
+  // with ~50% less embed); a larger margin widens the head enough to
+  // collide with neighbours in Halo / three-stone layouts. The girdle
+  // point keeps its previous minimum reach, whichever constraint is
+  // tighter. Shaft
+  // points at 5/6 and 11/12 confine the crown's corner-cutting to a short
+  // final segment, so the curve (not just the chord) stays clear of the
+  // pavilion. An extra point directly above the girdle point, above the
+  // girdle plane, delays the inward turn until the arm has cleared the
+  // widest part of the pavilion; the crown shoulder then takes over. A
+  // mid point at the same radius keeps that vertical run straight below
+  // the girdle plane, so the crown's inward pull bows only the segment
+  // above it.
+  const girdleY = -tip * 0.72;
+  let slope = 0;
+  for (let i = 1; i <= 48; i++) {
+    const y = rootY + ((girdleY - rootY) * i) / 48;
+    slope = Math.max(slope, (radiusAt(y) + body * 0.72 - rootR) / (y - rootY));
+  }
+  const girdleR = Math.max(rim + tip * 0.63, rootR + slope * (girdleY - rootY));
+  const shaft = (fraction) =>
+    point(
+      rootR + (girdleR - rootR) * fraction,
+      rootY + (girdleY - rootY) * fraction,
+    );
   const reach = Math.min(rim * 0.23, tip * (claw ? 3.25 : 1.15));
   const contact = rim - reach;
   const points = [
-    point(
-      open
-        ? body * 0.45
-        : 0.2 /
-            Math.hypot(radial.x / spec.halfWidth, radial.z / spec.halfLength),
-      rootY,
-    ),
-    ...(open
-      ? [belly(0.94, 0.38), belly(0.57, 0.76), belly(0.27, 0.96)]
-      : [belly(0.62, 0.57), belly(0.28, 0.87)]),
-    point(rim + tip * 0.63, -tip * 0.72),
+    point(rootR, rootY),
+    shaft(1 / 3),
+    shaft(2 / 3),
+    shaft(5 / 6),
+    shaft(11 / 12),
+    point(girdleR, girdleY),
+    point(girdleR, -tip * 0.5),
+    point(girdleR, tip * 0.08),
+    point(girdleR, tip * 0.22),
+    point(girdleR, tip * 0.38),
     point(rim + tip * 0.4, tip * 0.55),
     point(rim - reach * 0.36, heightAt(rim - reach * 0.36) + tip * 0.8),
     point(contact, heightAt(contact) + tip * (claw ? 0.02 : 0.48)),

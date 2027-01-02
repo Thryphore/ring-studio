@@ -48,6 +48,57 @@ test("Swept claws curl over the girdle and contact the actual crown", () => {
     }
 });
 
+test("Prongs are uniform-gauge rods; only the tip differs between Claw, Petite Claw and Rounded", () => {
+  const armsFor = (prongTips) => {
+    const ring = buildRing({ ...defaults, prongTips });
+    const head = ring.children.find((o) => o.userData.isSetting);
+    return head.children.filter((o) => o.userData.isProng);
+  };
+  const ringRadiusAt = (arm, segment) => {
+    const { path, tubularSegments, radialSegments } =
+      arm.geometry.parameters;
+    const center = path.getPointAt(segment / tubularSegments);
+    const positions = arm.geometry.attributes.position;
+    const p = new THREE.Vector3();
+    let sum = 0;
+    for (let j = 0; j <= radialSegments; j++) {
+      p.fromBufferAttribute(positions, segment * (radialSegments + 1) + j);
+      sum += p.distanceTo(center);
+    }
+    return sum / (radialSegments + 1);
+  };
+  const claw = armsFor("Claw");
+  const petite = armsFor("Petite Claw");
+  const rounded = armsFor("Rounded");
+  assert.equal(claw.length, 4);
+  assert.equal(petite.length, 4);
+  assert.equal(rounded.length, 4);
+  // Mid-prong (u = 0.5, before any tip shaping) must be the same body
+  // gauge for every tip style, including Petite.
+  const mid = claw.map((arm) => ringRadiusAt(arm, 48));
+  for (const arm of [...petite, ...rounded])
+    assert.ok(
+      Math.abs(ringRadiusAt(arm, 48) - mid[0]) < 1e-6,
+      `mid-prong gauge changed with tip style: ${ringRadiusAt(arm, 48)} vs ${mid[0]}`,
+    );
+  // The root (u = 0.125) starts at the full body gauge too — no root
+  // flare, so the arm emerges from the shank at the reference's uniform
+  // thickness and only the tip is ever shaped.
+  for (const arm of [...claw, ...petite, ...rounded])
+    assert.ok(
+      Math.abs(ringRadiusAt(arm, 12) - mid[0]) < 1e-6,
+      `root gauge ${ringRadiusAt(arm, 12)} should equal mid-prong gauge ${mid[0]}`,
+    );
+  // Only the very end differs: Petite pinches to a smaller point than
+  // Claw, and Rounded necks to its tip radius (larger than a claw point).
+  const end = (arms) => arms.map((arm) => ringRadiusAt(arm, 96));
+  assert.ok(end(petite).every((r) => r < end(claw)[0] * 0.8), "Petite tip not smaller");
+  assert.ok(
+    end(rounded).every((r) => r > end(claw)[0] && r < mid[0]),
+    "Rounded tip should neck from the body to the tip radius",
+  );
+});
+
 test("The halo channel has a broad upward-facing seat and the basket leaves the culet open", () => {
   const channel = new THREE.Mesh(
     haloSeatGeometry(settingOutline("Round", 0.6), 0.06, false),

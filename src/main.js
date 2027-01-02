@@ -426,7 +426,7 @@ const help = {
   ],
   prongTips: [
     "A tiny finishing detail",
-    "Claw tips taper over the stone. Petite Claw uses a finer profile. Rounded tips are soft and circular. Tab tips are flat and rectangular.",
+    "Claw tips taper over the stone. Petite Claw keeps the same prong body with a smaller point. Rounded tips are soft and circular. Tab tips are flat and rectangular.",
   ],
   prongPave: [
     "A little extra light",
