@@ -97,12 +97,17 @@ test("Prongs are uniform-gauge rods; only the tip differs between Claw, Petite C
     end(rounded).every((r) => r > end(claw)[0] && r < mid[0]),
     "Rounded tip should neck from the body to the tip radius",
   );
-  // The claw point stays a soft, rounded point — a substantial fraction
-  // of the body gauge, not a needle — so the cap reads as a polished
-  // claw on the crown.
+  // The claw end stays blunt and rounded — about a third of the body
+  // gauge, not a needle — so the cap reads as a soft polished bead
+  // on the crown. Petite keeps the same blunt end ratio on its
+  // smaller tip radius.
   assert.ok(
-    end(claw).every((r) => r > mid[0] * 0.15),
-    `Claw point ${end(claw)[0]} should stay rounded vs body gauge ${mid[0]}`,
+    end(claw).every((r) => r > mid[0] * 0.28),
+    `Claw point ${end(claw)[0]} should stay blunt vs body gauge ${mid[0]}`,
+  );
+  assert.ok(
+    end(petite).every((r) => r > mid[0] * 0.18),
+    `Petite point ${end(petite)[0]} should stay blunt vs body gauge ${mid[0]}`,
   );
 });
 

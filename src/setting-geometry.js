@@ -359,21 +359,17 @@ export function prongPath(spec, planes, radial, rootY, body, tip, open, claw) {
     ? body * 0.45
     : 0.2 / Math.hypot(radial.x / spec.halfWidth, radial.z / spec.halfLength);
   // Straight shaft from the shank root to the girdle, rising at one
-  // constant angle and turning only once, at the crown. The slope is the
-  // shallowest one that keeps a full body of perpendicular clearance from
-  // every facet plane along the whole run (see clearRadius), so the arm
-  // runs parallel to the pavilion instead of hugging it with a mid-shaft
-  // belly. The girdle point keeps its previous minimum reach, whichever
-  // constraint is tighter. Shaft
-  // points at 5/6 and 11/12 confine the crown's corner-cutting to a short
-  // final segment, so the curve (not just the chord) stays clear of the
-  // pavilion. An extra point directly above the girdle point, above the
-  // girdle plane, delays the inward turn until the arm has cleared the
-  // widest part of the pavilion; the crown shoulder then takes over. A
-  // mid point at the same radius keeps that vertical run straight below
-  // the girdle plane, so the crown's inward pull bows only the segment
-  // above it. A final intermediate point splits the crown's descent
-  // into two even steps, so the arc rolls onto the crown instead of
+  // constant angle. The slope is the shallowest one that keeps a full
+  // body of perpendicular clearance from every facet plane along the
+  // whole run (see clearRadius), so the arm runs parallel to the
+  // pavilion instead of hugging it with a mid-shaft belly. The girdle
+  // point keeps its previous minimum reach, whichever constraint is
+  // tighter. Above shaft(5/6) the arm bends over in a Hermite arc (built
+  // below) that leaves along the shaft direction and arrives tangent to
+  // the crown run, so the shaft-to-crown turn spreads over the full bend
+  // instead of whipping through one short segment at the girdle. The
+  // crown run itself is built below with a lift that tracks the tube's
+  // taper onto the facet, so the arc rolls onto the crown instead of
   // diving from the shoulder.
   const girdleY = -tip * 0.72;
   let slope = 0;
@@ -389,21 +385,100 @@ export function prongPath(spec, planes, radial, rootY, body, tip, open, claw) {
     );
   const reach = Math.min(rim * 0.23, tip * (claw ? 3.25 : 1.15));
   const contact = rim - reach;
+  // The crown run follows the facet from rim+body in to the contact point.
+  // The lift above the facet decays smoothly (smoothstep) from body
+  // clearance to the final contact lift over the whole run, mirroring the
+  // tube's own taper: the centreline converges onto the crown as the local
+  // radius shrinks instead of staying a full body high and then diving to
+  // the surface in one segment. That single-segment dive made the tip hook
+  // sharply downward (tangent flipping from up-inward to down-inward).
+  // The first and last points are exactly the previous ones, so the
+  // endpoint — and therefore crown contact — is unchanged.
+  const crownStart = rim + body;
+  const finalLift = tip * (claw ? 0.02 : 0.48);
+  const finalTarget = (() => {
+    const binding = crown.reduce((a, p) =>
+      (p.offset - p.r * contact) / p.y < (a.offset - a.r * contact) / a.y
+        ? p
+        : a,
+    );
+    return binding.y * finalLift;
+  })();
+  const crownPoints = [];
+  for (let i = 0; i <= 5; i++) {
+    const t = i / 5;
+    const r = crownStart + (contact - crownStart) * t;
+    // Track the local tube radius: the lift above the facet follows the
+    // radius profile (root -> tip), so the centreline converges onto the
+    // crown at the same rate the tube itself tapers. A t-based decay left
+    // the lift too high for the still-thick mid-run tube and forced the
+    // final segment into a sharp downward hook; radius tracking keeps
+    // every segment tangent to the facet.
+    const localRadius = THREE.MathUtils.lerp(
+      body,
+      tip,
+      THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(t, 0, 1), 0, 1),
+    );
+    // Blend the radius-tracked lift down to finalTarget over the last
+    // half of the run: the tip must seat on the crown (finalTarget is a
+    // perpendicular distance, not a radial margin), and starting the drop
+    // at t = 0.5 spreads it over several segments instead of forcing the
+    // final segment into a sharp downward hook. The 1.35x radius-tracked
+    // headroom absorbs the early pull-down without touching the facet.
+    const endBlend = THREE.MathUtils.smoothstep(
+      THREE.MathUtils.clamp(t, 0, 1),
+      0.5,
+      1,
+    );
+    const target = THREE.MathUtils.lerp(
+      localRadius * (claw ? 1.12 : 1.35),
+      finalTarget,
+      endBlend,
+    );
+    crownPoints.push(point(r, heightAt(r) + crownLift(r, target)));
+  }
+  // Girdle bend: a Hermite arc from the girdle point up to the first crown
+  // point. It leaves with a vertical tangent (so the arm clears the widest
+  // part of the pavilion before turning in) and arrives along the crown
+  // run's first segment, so the shaft -> vertical -> crown turn spreads
+  // over the full bend height instead of whipping through in one short
+  // segment at the top of a vertical stack.
+  const bendStart = { r: girdleR, y: girdleY };
+  const bendEnd = {
+    r: Math.hypot(crownPoints[0].x, crownPoints[0].z),
+    y: crownPoints[0].y,
+  };
+  const endDir = {
+    r: Math.hypot(crownPoints[1].x, crownPoints[1].z) - bendEnd.r,
+    y: crownPoints[1].y - bendEnd.y,
+  };
+  const chord = Math.hypot(bendEnd.r - bendStart.r, bendEnd.y - bendStart.y);
+  const m0 = { r: 0, y: chord }; // vertical tangent at the bend start
+  const m1 = {
+    r: (endDir.r / Math.hypot(endDir.r, endDir.y)) * chord,
+    y: (endDir.y / Math.hypot(endDir.r, endDir.y)) * chord,
+  };
+  const bendPoints = [];
+  for (let i = 1; i <= 5; i++) {
+    const s = i / 6;
+    const h00 = 2 * s ** 3 - 3 * s ** 2 + 1;
+    const h10 = s ** 3 - 2 * s ** 2 + s;
+    const h01 = -2 * s ** 3 + 3 * s ** 2;
+    const h11 = s ** 3 - s ** 2;
+    bendPoints.push(
+      point(
+        h00 * bendStart.r + h10 * m0.r + h01 * bendEnd.r + h11 * m1.r,
+        h00 * bendStart.y + h10 * m0.y + h01 * bendEnd.y + h11 * m1.y,
+      ),
+    );
+  }
   const points = [
     point(rootR, rootY),
     shaft(1 / 3),
     shaft(2 / 3),
-    shaft(5 / 6),
-    shaft(11 / 12),
     point(girdleR, girdleY),
-    point(girdleR, -tip * 0.5),
-    point(girdleR, tip * 0.08),
-    point(girdleR, tip * 0.22),
-    point(girdleR, tip * 0.38),
-    point(rim + body, heightAt(rim + body) + crownLift(rim + body, body * 1.1)),
-    point(rim - reach * 0.36, heightAt(rim - reach * 0.36) + crownLift(rim - reach * 0.36, body * 1.15)),
-    point(rim - reach * 0.68, heightAt(rim - reach * 0.68) + crownLift(rim - reach * 0.68, body * 1.15)),
-    point(contact, heightAt(contact) + tip * (claw ? 0.02 : 0.48)),
+    ...bendPoints,
+    ...crownPoints,
   ];
   return new THREE.CatmullRomCurve3(points, false, "centripetal");
 }

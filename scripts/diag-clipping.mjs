@@ -4,16 +4,16 @@ import { buildRing } from "../src/ring-model.js";
 
 // Replicate armRadius() from ring-model.js (claw taper only; Rounded/Tab
 // neck is also included for completeness).
-const clawEnd = 0.35;
+const clawEnd = 0.55;
 function armRadius(u, body, tip, length, claw) {
   const remaining = (1 - u) * length;
   if (claw)
     return body * THREE.MathUtils.lerp(
       (tip * clawEnd) / body,
       1,
-      THREE.MathUtils.smoothstep(remaining, 0, tip * 5.5),
+      THREE.MathUtils.smoothstep(remaining, 0, tip * 7.5),
     );
-  return THREE.MathUtils.lerp(body, tip, THREE.MathUtils.smoothstep(u, 0.86, 1));
+  return THREE.MathUtils.lerp(body, tip, THREE.MathUtils.smoothstep(u, 0.8, 1));
 }
 
 function analyze(label, state) {

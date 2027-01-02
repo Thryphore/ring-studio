@@ -378,28 +378,28 @@ export function buildRing(s) {
   // A claw's rounded point: the taper ends at this fraction of the tip
   // radius, and the round cap at the end uses the same fraction so the
   // nose stays tangent-continuous with the tube's last ring.
-  const clawEnd = 0.35;
+  const clawEnd = 0.55;
   const armRadius = (u, body, tip, length) => {
     // Prongs are uniform-gauge rods from the shank root to the girdle,
     // like the reference: full body radius from u = 0, no root flare.
-    // Only the very end is shaped — a claw rolls into a soft, rounded
-    // point over the last tip * 5.5 of arc, ending at clawEnd * tip so
-    // the cap reads as a polished claw rather than a needle, and a
-    // Rounded/Tab tip necks to tip in the final 14% so its tip piece
-    // sits on a matching neck. Petite Claw therefore only shortens and
-    // sharpens that point; it never thins the body.
+    // Only the very end is shaped — a claw rolls into a blunt, rounded
+    // end over the last tip * 7.5 of arc, ending at clawEnd * tip so
+    // the cap reads as a soft polished bead rather than a needle, and a
+    // Rounded/Tab tip necks to tip in the final 20% so its tip piece
+    // sits on a matching neck. Petite Claw therefore only shrinks the
+    // tip radius; it never thins the body.
     const remaining = (1 - u) * length;
     if (claw) {
       return body * THREE.MathUtils.lerp(
         (tip * clawEnd) / body,
         1,
-        THREE.MathUtils.smoothstep(remaining, 0, tip * 5.5),
+        THREE.MathUtils.smoothstep(remaining, 0, tip * 7.5),
       );
     }
     return THREE.MathUtils.lerp(
       body,
       tip,
-      THREE.MathUtils.smoothstep(u, 0.86, 1),
+      THREE.MathUtils.smoothstep(u, 0.8, 1),
     );
   };
   const taperedArm = (curve, bodyRadius, tipRadius, group) => {
@@ -614,8 +614,10 @@ export function buildRing(s) {
         const end = curve.getPointAt(1);
         let tip;
         if (s.prongTips === "Tab") {
+          // Near-maximum corner radius (clamped to half the smallest
+          // dimension) so the tab ends are semicircular and soft.
           tip = mesh(
-            new RoundedBoxGeometry(0.068, 0.03, 0.058, 4, 0.009),
+            new RoundedBoxGeometry(0.068, 0.03, 0.058, 4, 0.014),
             headMetal,
             group,
           );
@@ -624,7 +626,8 @@ export function buildRing(s) {
           tip.position.copy(end).addScaledVector(radial, -0.014 * prongScale);
         } else if (s.prongTips === "Rounded") {
           tip = mesh(new THREE.SphereGeometry(0.032, 32, 24), headMetal, group);
-          tip.scale.set(1, 0.82, 1).multiplyScalar(tipRadius / 0.029);
+          // True sphere (not flattened) so the cap is a round bead.
+          tip.scale.setScalar(tipRadius / 0.029);
           tip.position.copy(end).addScaledVector(radial, -0.008 * prongScale);
         }
         if (s.prongPave === "Pavé")
