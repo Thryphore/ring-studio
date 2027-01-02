@@ -1,7 +1,10 @@
 // Preview proportions, not a substitute for a supplier's measured stone.
 // One consistent scale links carat size, band width, and US ring diameter.
 export const MM_TO_WORLD = (1.43 - 0.078) / ((11.63 + 0.8128 * 6) / 2);
-export const BAND_OUTER = 0.175;
+// Shank radial gauge: BAND_OUTER - BAND_INNER = 0.298 world ≈ 1.82 mm at
+// the palm, ≈ 2.0 mm where the head lift raises the outside. The finger
+// bore (BAND_INNER) is unchanged.
+export const BAND_OUTER = 0.22;
 export const BAND_INNER = -0.078;
 
 export const cutProfiles = {

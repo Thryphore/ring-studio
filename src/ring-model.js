@@ -47,7 +47,7 @@ function bandProfile(state, width = state.width) {
     halfWidth = (width * MM_TO_WORLD) / 2;
   shape.moveTo(outer, 0);
   if (state.bandStyle === "Square") {
-    const rx = 0.028,
+    const rx = 0.036,
       rz = Math.min(0.034, halfWidth * 0.24),
       k = 0.5522847498;
     shape.lineTo(outer, halfWidth - rz);
@@ -90,18 +90,20 @@ function bandProfile(state, width = state.width) {
   } else {
     // Rounded, nearly square shoulders give the polished band a broad
     // highlight, while the inner contour still follows the selected fit.
-    const outerShoulder = 0.138;
+    // The wider outer shoulder softens the rollover so the gold catches
+    // broader studio highlights.
+    const outerShoulder = 0.15;
     const outerFullness = 0.72;
     shape.bezierCurveTo(
       outer,
       halfWidth * outerFullness,
       outerShoulder,
       halfWidth,
-      0.04,
+      0.05,
       halfWidth,
     );
     shape.bezierCurveTo(
-      -0.036,
+      -0.04,
       halfWidth,
       lip,
       halfWidth * 0.94,
@@ -112,9 +114,9 @@ function bandProfile(state, width = state.width) {
     shape.bezierCurveTo(
       lip,
       -halfWidth * 0.94,
-      -0.036,
+      -0.04,
       -halfWidth,
-      0.04,
+      0.05,
       -halfWidth,
     );
     shape.bezierCurveTo(
@@ -376,7 +378,7 @@ export function buildRing(s) {
   const armRadius = (u, body, tip, length) => {
     const flare = THREE.MathUtils.smoothstep(u, 0, 0.34);
     const base = THREE.MathUtils.lerp(
-      body * (openSolitaire ? 0.94 : 0.76),
+      body * (openSolitaire ? 0.6 : 0.76),
       body,
       flare,
     );
@@ -462,8 +464,11 @@ export function buildRing(s) {
       )
     )
       points = settingOutline(spec.shape, outlineScale, offset, --count);
-    // Keep adjacent tilted channels higher so their lower rims clear each other.
-    const y = -spec.depth * (hidden ? 0.34 : single ? 0.11 : 0.21);
+    // Sit both halo rings down at pavilion level, like the hidden halo,
+    // instead of up at the girdle where the channel floats above the head.
+    // The larger facing-up stones clear the narrowing pavilion more, not
+    // less, as they drop, and the seat and spokes follow this height.
+    const y = -spec.depth * 0.34;
     const support = settingOutline(spec.shape, outlineScale, offset);
     for (const p of support) {
       if (hidden) p.setLength(Math.max(0, p.length() - tiny * 0.6));
@@ -482,7 +487,7 @@ export function buildRing(s) {
             V((a.x + b.x) / 2, y - tiny * 0.65, (a.z + b.z) / 2),
             V(b.x, y - tiny * 0.47, b.z),
           ],
-          0.021,
+          0.033,
           headMetal,
           group,
         );
@@ -521,6 +526,7 @@ export function buildRing(s) {
     group.userData.isSetting = true;
     group.position.copy(spec.position);
     group.rotation.z = spec.tilt;
+    group.rotation.y = spec.twist ?? 0;
     ring.add(group);
     const centerStone = gem(spec.shape, spec.scale, V(0, 0), group, undefined, {
       bezel: s.basket === "Bezel",
@@ -542,7 +548,7 @@ export function buildRing(s) {
     }
     if (!single || s.basket === "Basket") {
       const foot = mesh(basketFootGeometry(spec), headMetal, group);
-      foot.position.set(seat.x, seat.y + spec.depth + (single ? 0.13 : 0), 0);
+      foot.position.set(seat.x, seat.y + spec.depth + (single ? 0.04 : 0), 0);
       foot.userData.isMount = true;
     }
 
@@ -558,7 +564,7 @@ export function buildRing(s) {
             V(x * spec.scale * 0.59, -spec.depth * 0.6, z * spec.scale * 0.59),
             V(x * spec.scale * 0.99, -spec.depth * 0.25, z * spec.scale * 0.99),
           ],
-          single ? 0.052 : 0.035,
+          single ? 0.081 : 0.054,
           headMetal,
           group,
         );
@@ -579,10 +585,10 @@ export function buildRing(s) {
           1.3,
         );
         const bodyRadius =
-          (single || trilogy ? (petite ? 0.042 : 0.066) : petite ? 0.037 : 0.052) *
+          (single || trilogy ? (petite ? 0.065 : 0.102) : petite ? 0.057 : 0.081) *
           prongScale;
         const tipRadius =
-          (single || trilogy ? (petite ? 0.025 : 0.039) : petite ? 0.021 : 0.029) *
+          (single || trilogy ? (petite ? 0.039 : 0.060) : petite ? 0.033 : 0.045) *
           prongScale;
         const radial = V(x, 0, z).normalize();
         const curve = prongPath(
@@ -634,13 +640,65 @@ export function buildRing(s) {
             gem("Round", petite ? 0.021 : 0.027, point, group, direction);
           }
       }
+      // Gallery collet: a ring under the pavilion, tucked behind the
+      // prongs, plus a small base bearing ring where the prongs meet
+      // the shank seat. This app has no Tulip option; the spec's
+      // Basket / Cathedral / 4-Prong / 6-Prong cases map onto
+      // basket, cathedral, and prongCount. Omit for a plain None
+      // basket and for full Bezel sets (handled above).
+      const showCollet =
+        s.basket !== "None" ||
+        s.cathedral === "Cathedral" ||
+        s.prongCount === "6 Prong";
+      if (showCollet) {
+        const colletScale = THREE.MathUtils.clamp(
+          Math.sqrt(spec.scale / 0.53),
+          0.65,
+          1.3,
+        );
+        const colletBody = (single || trilogy ? 0.102 : 0.081) * colletScale;
+        // Elliptical gallery hugging the pavilion at 45% depth: a circular
+        // ring sticks out past the narrow sides of elongated stones.
+        const gallery = mesh(
+          new THREE.TorusGeometry(0.55 * spec.scale, 0.85 * colletBody, 20, 72),
+          headMetal,
+          group,
+        );
+        gallery.rotation.x = Math.PI / 2;
+        gallery.scale.set(
+          spec.halfWidth / spec.scale,
+          spec.halfLength / spec.scale,
+          1,
+        );
+        gallery.position.set(0, -spec.depth * 0.45, 0);
+        gallery.userData.isCollet = true;
+        // Keep the bearing ring inside the shank's tapered top so it does
+        // not bulge out of the band's sides under the head.
+        const bandHalfTop =
+          ((s.width * MM_TO_WORLD) / 2) *
+          (s.paveStyle === "Petite French" ? 0.96 : 0.925);
+        const bearingTube = 0.55 * colletBody;
+        const bearing = mesh(
+          new THREE.TorusGeometry(
+            Math.max(0.03, Math.min(2.3 * colletBody, 0.9 * bandHalfTop) - bearingTube),
+            bearingTube,
+            16,
+            48,
+          ),
+          headMetal,
+          group,
+        );
+        bearing.rotation.x = Math.PI / 2;
+        bearing.position.copy(seat);
+        bearing.userData.isCollet = true;
+      }
       if (s.basket !== "None" || s.cathedral === "Cathedral") {
         rail(
           spec.shape,
           spec.scale * railScale,
           -spec.depth * railDepth,
           0,
-          trilogy ? 0.044 : 0.025,
+          trilogy ? 0.068 : 0.039,
           group,
         );
       }

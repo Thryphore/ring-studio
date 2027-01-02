@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { diamondOutline } from "./diamond.js";
-import { cutProfiles, stoneScale } from "./gem-proportions.js";
+import { cutProfiles, stoneScale, MM_TO_WORLD } from "./gem-proportions.js";
 
 // Offset the silhouette by a real distance, then space points by arc length.
 // Halos stay close to elongated cuts and their melee do not bunch at corners.
@@ -71,6 +71,7 @@ export function settingSpecs(state, bandTop) {
       halfWidth,
       halfLength: scale * profile.halfLength,
       tilt,
+      twist: 0,
       position: new THREE.Vector3(x, y, z),
     };
   };
@@ -78,29 +79,47 @@ export function settingSpecs(state, bandTop) {
   if (state.stoneCount === 1) return [center];
   const second = make(state.secondShape, state.secondCarat);
   const rim =
-    state.basket === "Halo" ? 0.144 : state.basket === "Bezel" ? 0.065 : 0.015;
+    state.basket === "Halo"
+      ? 0.144
+      : state.basket === "Bezel"
+        ? 0.168
+        : 0.015;
   const clearance = rim * 2 + 0.025;
   if (state.stoneCount === 2) {
-    // Center the combined outline, including when the two widths differ.
-    // Both tables face straight up and share the shank's center plane.
-    const halfGap = clearance / 2;
+    // Toi et Moi: lean each table outward, away from the other stone —
+    // left stone +12 deg, right stone -12 deg about Z.
+    const toiTilt = THREE.MathUtils.degToRad(12);
+    // Keep at least 0.35 mm between the closest girdle edges.
+    let pairGap = Math.max(clearance, 0.35 * MM_TO_WORLD);
+    // The visible halo ring sits at 34% of the pavilion depth, so leaning
+    // each head swings its halo inward by sin(tilt) * 0.34 * depth,
+    // partially offset by the cos(tilt) shortening of the ring's width.
+    // Widen the pair by the net inward swing of both rings so the halos
+    // keep their designed clearance instead of colliding.
+    if (state.basket === "Halo") {
+      pairGap += Math.max(
+        0,
+        Math.sin(toiTilt) * 0.34 * (center.depth + second.depth) -
+          (1 - Math.cos(toiTilt)) * (center.halfWidth + second.halfWidth) +
+          0.01,
+      );
+    }
+    const halfGap = pairGap / 2;
     const pair = [
-      make(state.shape, state.carat, -second.halfWidth - halfGap),
-      make(state.secondShape, state.secondCarat, center.halfWidth + halfGap),
+      make(state.shape, state.carat, -second.halfWidth - halfGap, 0, toiTilt),
+      make(state.secondShape, state.secondCarat, center.halfWidth + halfGap, 0, -toiTilt),
     ];
-    if (state.stoneElevation === "Level set") {
-      const table = Math.max(
-        ...pair.map(
-          (spec) => spec.position.y + spec.crown * Math.cos(spec.tilt),
-        ),
-      );
-      for (const spec of pair)
-        spec.position.y = table - spec.crown * Math.cos(spec.tilt);
-    } else
-      pair[1].position.y += Math.max(
-        0.06,
-        Math.min(center.depth, second.depth) * 0.2,
-      );
+    // Equalize girdle-center height for both stones; raising the lower
+    // stone preserves its culet clearance. The small lift keeps the
+    // tilted pavilions clear of the curved shank.
+    const girdleY = Math.max(...pair.map((spec) => spec.position.y)) + 0.01;
+    for (const spec of pair) {
+      spec.position.y = girdleY;
+      // Bypass twist only if the stones are offset along Z.
+      if (spec.position.z !== 0) {
+        spec.twist = Math.sign(spec.tilt) * THREE.MathUtils.degToRad(6);
+      }
+    }
     return pair;
   }
   const third = make(state.thirdShape, state.thirdCarat);
@@ -111,8 +130,21 @@ export function settingSpecs(state, bandTop) {
   if (roundTrio) center.position.y += 0.18;
   const sideTilt = roundTrio ? 0.52 : 0.32;
   const sideGap = roundTrio ? 0.005 : clearance;
-  const tiltedRim = (spec) =>
-    state.basket === "Bezel" ? spec.depth * 0.34 * Math.sin(0.32) + 0.015 : 0;
+  const tiltedRim = (spec) => {
+    if (state.basket === "Bezel")
+      return spec.depth * 0.38 * Math.sin(0.32) + 0.015;
+    // The visible halo ring sits at 34% of the pavilion depth, so leaning
+    // a side stone swings its halo inward by sin(tilt) * 0.34 * depth,
+    // partially offset by the cos(tilt) shortening of the ring's width.
+    if (state.basket === "Halo")
+      return Math.max(
+        0,
+        Math.sin(0.32) * 0.34 * spec.depth -
+          (1 - Math.cos(0.32)) * spec.halfWidth +
+          0.01,
+      );
+    return 0;
+  };
   const trilogy = [
     center,
     make(
@@ -171,26 +203,31 @@ export function prongAngles(shape, style, { solitaire = false } = {}) {
 }
 
 // A closed, rounded metal wall replaces the disconnected bezel wires.
+// The wall is a solid cast rim ≈0.95 mm wide (0.155 world beyond the
+// girdle), rolled over the lower crown facets and tapering down the
+// upper 38% of the pavilion.
 export function bezelGeometry(shape, scale, depth) {
   const path = settingOutline(shape, scale, 0, 160);
-  const bottom = -depth * 0.34,
-    top = scale * 0.045;
+  const bottom = -depth * 0.38,
+    top = scale * 0.075;
   const inner = -0.004,
-    outer = 0.052,
-    r = Math.min(0.014, (top - bottom) * 0.22);
+    outer = 0.155,
+    r = Math.min(0.02, (top - bottom) * 0.22);
   const profile = new THREE.Shape();
   profile.moveTo(outer, (top + bottom) / 2);
-  profile.quadraticCurveTo(outer + 0.006, top - r * 2, outer, top - r);
+  profile.quadraticCurveTo(outer + 0.012, top - r * 2, outer, top - r);
   profile.quadraticCurveTo(outer, top, outer - r, top);
   profile.lineTo(inner + r, top);
   profile.quadraticCurveTo(inner, top, inner, top - r);
   profile.lineTo(inner, bottom + r);
   profile.quadraticCurveTo(inner, bottom, inner + r, bottom);
-  profile.lineTo(0.02, bottom);
-  profile.quadraticCurveTo(0.031, bottom, 0.033, bottom + r);
+  // Tapered underside: the wall narrows inward as it descends, so the
+  // pavilion stays open while the rim reads as a solid cast collar.
+  profile.lineTo(outer * 0.3, bottom);
+  profile.quadraticCurveTo(outer * 0.36, bottom, outer * 0.38, bottom + r);
   profile.quadraticCurveTo(
-    0.042,
-    bottom + (top - bottom) * 0.25,
+    outer * 0.62,
+    bottom + (top - bottom) * 0.3,
     outer,
     (top + bottom) / 2,
   );
@@ -251,17 +288,18 @@ function galleryGeometry(path, profile) {
   return geometry;
 }
 
-// A hollow, flared bearing joins each set of arms directly to the shank.
+// A hollow, flared base collet / bridge seat joins each set of arms
+// directly to the shank, ~2.0 mm wide at the shank contact.
 export function basketFootGeometry(spec) {
-  const bottom = -0.065;
+  const bottom = -0.09;
   const profile = new THREE.Shape();
-  profile.moveTo(0.23, 0.031);
-  profile.quadraticCurveTo(0.25, 0.057, 0.19, 0.057);
-  profile.quadraticCurveTo(0.14, 0.057, 0.12, 0.035);
-  profile.lineTo(0.09, bottom + 0.015);
-  profile.quadraticCurveTo(0.09, bottom, 0.14, bottom);
-  profile.quadraticCurveTo(0.21, bottom, 0.2, bottom + 0.014);
-  profile.quadraticCurveTo(0.211, 0.006, 0.23, 0.031);
+  profile.moveTo(0.26, 0.031);
+  profile.quadraticCurveTo(0.28, 0.057, 0.22, 0.057);
+  profile.quadraticCurveTo(0.16, 0.057, 0.13, 0.035);
+  profile.lineTo(0.11, bottom + 0.015);
+  profile.quadraticCurveTo(0.11, bottom, 0.18, bottom);
+  profile.quadraticCurveTo(0.28, bottom, 0.27, bottom + 0.014);
+  profile.quadraticCurveTo(0.27, 0.006, 0.26, 0.031);
   return new THREE.LatheGeometry(profile.getPoints(8), 64)
     .scale(spec.halfWidth, 1, spec.halfLength)
     .translate(0, -spec.depth, 0);
@@ -303,15 +341,15 @@ export function prongPath(spec, planes, radial, rootY, body, tip, open, claw) {
     point(rim + tip * 0.63, -tip * 0.72),
     point(rim + tip * 0.4, tip * 0.55),
     point(rim - reach * 0.36, heightAt(rim - reach * 0.36) + tip * 0.8),
-    point(contact, heightAt(contact) + tip * (claw ? 0.12 : 0.48)),
+    point(contact, heightAt(contact) + tip * (claw ? 0.02 : 0.48)),
   ];
   return new THREE.CatmullRomCurve3(points, false, "centripetal");
 }
 
 export function shoulderThickness(u) {
   return THREE.MathUtils.lerp(
-    0.096,
-    0.052,
+    0.149,
+    0.081,
     THREE.MathUtils.smoothstep(u, 0, 1),
   );
 }

@@ -44,8 +44,8 @@ test("Toi et Moi stones sit side by side on the same centerline", () => {
     assert.equal(a.position.y, b.position.y);
     assert.equal(a.position.z, 0);
     assert.equal(b.position.z, 0);
-    assert.equal(a.tilt, 0);
-    assert.equal(b.tilt, 0);
+    assert.ok(Math.abs(a.tilt - THREE.MathUtils.degToRad(12)) < 1e-10);
+    assert.ok(Math.abs(b.tilt + THREE.MathUtils.degToRad(12)) < 1e-10);
     assert.equal(a.position.x, -b.position.x);
     assert.ok(b.position.x - a.position.x > span);
   }
@@ -159,27 +159,21 @@ test("Legacy automatic trilogy defaults are balanced without replacing explicit 
   assert.equal(custom.thirdCarat, 0.4);
 });
 
-test("Two-stone elevation aligns level-set tables and keeps a deliberate tiered height difference", () => {
-  const state = sanitize({
+test("Toi et Moi stones share one girdle-center height and lean outward 12 degrees", () => {
+  const base = sanitize({
     stoneCount: 2,
     shape: "Round",
     carat: 1,
     secondShape: "Emerald",
     secondCarat: 0.5,
     secondStoneCustomized: true,
-    stoneElevation: "Level set",
   });
-  const level = settingSpecs(state, 1.4);
-  const table = (spec) => spec.position.y + spec.crown * Math.cos(spec.tilt);
-  assert.ok(Math.abs(table(level[0]) - table(level[1])) < 1e-8);
-  const tiered = settingSpecs(
-    {
-      ...state,
-      stoneElevation: "Tiered",
-      secondShape: "Round",
-      secondCarat: 1,
-    },
-    1.4,
-  );
-  assert.ok(table(tiered[1]) - table(tiered[0]) > 0.05);
+  for (const stoneElevation of ["Tiered", "Level set"]) {
+    const pair = settingSpecs({ ...base, stoneElevation }, 1.4);
+    assert.equal(pair[0].position.y, pair[1].position.y);
+    assert.ok(Math.abs(pair[0].tilt - THREE.MathUtils.degToRad(12)) < 1e-10);
+    assert.ok(Math.abs(pair[1].tilt + THREE.MathUtils.degToRad(12)) < 1e-10);
+    assert.equal(pair[0].twist, 0);
+    assert.equal(pair[1].twist, 0);
+  }
 });

@@ -8,6 +8,8 @@ import {
   MM_TO_WORLD,
   stoneScale,
   stoneDimensions,
+  ringRadius,
+  BAND_OUTER,
 } from "../src/gem-proportions.js";
 import {
   bezelGeometry,
@@ -15,6 +17,7 @@ import {
   settingOutline,
   shoulderGeometry,
   prongAngles,
+  settingSpecs,
 } from "../src/setting-geometry.js";
 
 test("Swept claws curl over the girdle and contact the actual crown", () => {
@@ -63,7 +66,9 @@ test("The halo channel has a broad upward-facing seat and the basket leaves the 
   ring.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(foot, true);
   const band = new THREE.Box3().setFromObject(ring.children[0], true);
-  assert.ok(bounds.min.y < band.max.y && bounds.max.y > band.max.y);
+  // Deep seat: the foot is embedded in the upper shank, its top just
+  // below the band surface rather than straddling it.
+  assert.ok(bounds.min.y < band.max.y && bounds.max.y > band.max.y - 0.04);
   const axis = new THREE.Raycaster(head.position, new THREE.Vector3(0, -1, 0));
   assert.equal(axis.intersectObject(foot).length, 0);
 });
@@ -231,6 +236,41 @@ test("Halo diamonds remain separated around round, long and pointed cuts", () =>
     }
 });
 
+test("The halo ring sits at the hidden halo's pavilion height, not up at the girdle", () => {
+  for (const shape of shapes)
+    for (const stoneCount of [1, 2, 3])
+      for (const basket of ["Halo", "Hidden halo"]) {
+        const state = {
+          ...defaults,
+          shape,
+          carat: 1.5,
+          stoneCount,
+          secondShape: shape,
+          secondCarat: 1,
+          thirdShape: "Round",
+          thirdCarat: 0.5,
+          basket,
+        };
+        const ring = buildRing(state);
+        const head = ring.children.find((o) => o.userData.isSetting);
+        const melee = head.children.filter(
+          (o) => o.userData.isGem && !o.userData.isCenterStone,
+        );
+        assert.ok(melee.length >= 8, `${basket}, ${shape}: halo stones`);
+        const spec = settingSpecs(
+          state,
+          ringRadius(state.size) - 0.25 + BAND_OUTER,
+        )[0];
+        for (const stone of melee)
+          assert.ok(
+            Math.abs(stone.position.y / spec.depth + 0.34) < 1e-9,
+            `${basket}, ${shape}, ${stoneCount}: halo stone at ` +
+              `${(stone.position.y / spec.depth).toFixed(3)} of depth`,
+          );
+      }
+});
+
+
 test("The solid bezel has visible outer and inner walls", () => {
   const bezel = new THREE.Mesh(
     bezelGeometry("Round", 0.5, 0.45),
@@ -319,4 +359,61 @@ test("Complete cathedral designs build for every head and stone count", () => {
           );
       });
     }
+});
+
+test("gallery collet appears for basket, cathedral and 6-prong settings, not plain None or Bezel", () => {
+  const count = (state) => {
+    let n = 0;
+    buildRing(state).traverse((o) => {
+      if (o.isMesh && o.userData.isCollet) n++;
+    });
+    return n;
+  };
+  assert.ok(count({ ...defaults, basket: "Basket" }) >= 2);
+  assert.ok(count({ ...defaults, basket: "None", cathedral: "Cathedral" }) >= 2);
+  assert.ok(count({ ...defaults, basket: "None", prongCount: "6 Prong" }) >= 2);
+  assert.equal(count({ ...defaults, basket: "None", prongCount: "4 Classic" }), 0);
+  assert.equal(count({ ...defaults, basket: "Bezel" }), 0);
+});
+
+
+
+test("collet stays inside the stone outline and bearing inside the band", () => {
+  const localExtent = (mesh) => {
+    mesh.updateMatrix();
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const box = mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrix);
+    return {
+      x: Math.max(Math.abs(box.min.x), Math.abs(box.max.x)),
+      z: Math.max(Math.abs(box.min.z), Math.abs(box.max.z)),
+    };
+  };
+  for (const shape of shapes) {
+    for (const basket of ["Basket", "Halo", "Hidden halo"]) {
+      const state = { ...defaults, shape, basket, carat: 1.5 };
+      const ring = buildRing(state);
+      const head = ring.children.find((o) => o.userData.isSetting);
+      const spec = settingSpecs(
+        state,
+        ringRadius(state.size) - 0.25 + BAND_OUTER,
+      )[0];
+      const collets = head.children.filter(
+        (o) => o.isMesh && o.userData.isCollet,
+      );
+      const gallery = collets.find((o) => o.geometry.parameters?.radius > 0.2);
+      const bearing = collets.find((o) => o !== gallery);
+      const g = localExtent(gallery);
+      const b = localExtent(bearing);
+      const bandHalf = (state.width * MM_TO_WORLD) / 2;
+      assert.ok(
+        g.x < spec.halfWidth && g.z < spec.halfLength,
+        `${shape}/${basket}: gallery collet ${g.x.toFixed(3)},${g.z.toFixed(3)} ` +
+          `exceeds girdle ${spec.halfWidth.toFixed(3)},${spec.halfLength.toFixed(3)}`,
+      );
+      assert.ok(
+        b.x < bandHalf && b.z < bandHalf,
+        `${shape}/${basket}: bearing ${b.x.toFixed(3)} exceeds band half-width ${bandHalf.toFixed(3)}`,
+      );
+    }
+  }
 });
