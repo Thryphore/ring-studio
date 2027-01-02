@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { diamondOutline } from "./diamond.js";
+import { diamondOutline, diamondPlanes } from "./diamond.js";
 import { cutProfiles, stoneScale, MM_TO_WORLD } from "./gem-proportions.js";
 
 // Offset the silhouette by a real distance, then space points by arc length.
@@ -39,6 +39,45 @@ export function outlineLength(points) {
     (sum, p, i) => sum + p.distanceTo(points[(i + 1) % points.length]),
     0,
   );
+}
+
+// The largest x-extent of a head's prongs (prong centre plus tube radius)
+// when the head is tilted by `tilt` about Z, measured from the head origin.
+// Uses the same prong parameters ring-model passes for trilogy heads.
+// rootY is taken shallower than any real seat projection can produce
+// (the centre head's seat is 0.198 above the culet-clearance level), so
+// the slope, and therefore the girdle reach, is never underestimated.
+function headReach(spec, tilt, state) {
+  const petite = state.prongTips === "Petite Claw";
+  const claw = state.prongTips === "Claw" || petite;
+  const prongScale = THREE.MathUtils.clamp(
+    Math.sqrt(spec.scale / 0.53),
+    0.65,
+    1.3,
+  );
+  const body = 0.082 * prongScale;
+  const tip = (petite ? 0.031 : 0.048) * prongScale;
+  const rootY = 0.25 - spec.depth - spec.culetClearance;
+  let reach =
+    spec.halfWidth * Math.cos(tilt) + spec.halfLength * Math.sin(Math.abs(tilt));
+  const planes = diamondPlanes(spec.shape);
+  for (const angle of prongAngles(spec.shape, state.prongCount, {
+    solitaire: true,
+  })) {
+    const [ox, oz] = diamondOutline(spec.shape, angle);
+    const radial = new THREE.Vector3(ox * spec.scale, 0, oz * spec.scale).normalize();
+    const curve = prongPath(spec, planes, radial, rootY, body, tip, false, claw);
+    for (let i = 0; i <= 32; i++) {
+      const p = curve.getPointAt(i / 32);
+      reach = Math.max(
+        reach,
+        Math.abs(p.x) * Math.cos(tilt) +
+          Math.abs(p.z) * Math.sin(Math.abs(tilt)) +
+          body,
+      );
+    }
+  }
+  return reach;
 }
 
 export function settingSpecs(state, bandTop) {
@@ -130,40 +169,22 @@ export function settingSpecs(state, bandTop) {
   if (roundTrio) center.position.y += 0.18;
   const sideTilt = roundTrio ? 0.52 : 0.32;
   const sideGap = roundTrio ? 0.005 : clearance;
-  const tiltedRim = (spec) => {
-    if (state.basket === "Bezel")
-      return spec.depth * 0.38 * Math.sin(0.32) + 0.015;
-    // The visible halo ring sits at 34% of the pavilion depth, so leaning
-    // a side stone swings its halo inward by sin(tilt) * 0.34 * depth,
-    // partially offset by the cos(tilt) shortening of the ring's width.
-    if (state.basket === "Halo")
-      return Math.max(
-        0,
-        Math.sin(0.32) * 0.34 * spec.depth -
-          (1 - Math.cos(0.32)) * spec.halfWidth +
-          0.01,
-      );
-    return 0;
-  };
+  // Space by actual prong reach, not stone extents: prongs reach past the
+  // girdle (perpendicular crown clearance), so stone-only spacing lets
+  // neighbouring heads' prongs collide on elongated cuts.
   const trilogy = [
     center,
     make(
       state.secondShape,
       state.secondCarat,
-      -center.halfWidth -
-        second.halfWidth * Math.cos(sideTilt) -
-        sideGap -
-        tiltedRim(second),
+      -(headReach(center, 0, state) + headReach(second, sideTilt, state) + sideGap),
       0,
       sideTilt,
     ),
     make(
       state.thirdShape,
       state.thirdCarat,
-      center.halfWidth +
-        third.halfWidth * Math.cos(sideTilt) +
-        sideGap +
-        tiltedRim(third),
+      headReach(center, 0, state) + headReach(third, sideTilt, state) + sideGap,
       0,
       -sideTilt,
     ),
@@ -191,12 +212,6 @@ export function prongAngles(shape, style, { solitaire = false } = {}) {
     return [0, Math.PI / 2, Math.PI, Math.PI * 1.5];
   if (shape === "Pear")
     return [Math.PI / 2, Math.PI * 1.12, Math.PI * 1.5, Math.PI * 1.88];
-  // The round solitaire's paired claws sit nearer the shoulders of the stone.
-  // Diagonal 45-degree posts leave its girdle visibly overhanging the cup.
-  if (solitaire && shape === "Round" && style === "4 Classic") {
-    const a = Math.PI / 6;
-    return [a, Math.PI - a, Math.PI + a, Math.PI * 2 - a];
-  }
   const p = cutProfiles[shape];
   const corner = Math.atan2(p.halfLength, p.halfWidth);
   return [corner, Math.PI - corner, Math.PI + corner, Math.PI * 2 - corner];
@@ -317,8 +332,27 @@ export function prongPath(spec, planes, radial, rootY, body, tip, open, claw) {
   const crown = section.filter((p) => p.y > 1e-6);
   const radiusAt = (y) =>
     Math.min(...side.map((p) => (p.offset - p.y * y) / p.r));
+  // Perpendicular clearance, not radial: a plane's signed distance from a
+  // centreline point is p.r * r + p.y * y - offset, so the tube stays clear
+  // when max over planes of that distance reaches the local tube radius.
+  // For a tilted pavilion facet (p.r ~ 0.65) only ~0.65 of a radial margin
+  // becomes perpendicular clearance, so a fixed radial margin sinks the
+  // tube into the facet. clearRadius(y) is the smallest radius whose
+  // nearest plane is a full body away, using each plane's own p.r.
+  const clearRadius = (y) =>
+    Math.min(...side.map((p) => (p.offset - p.y * y + body) / p.r));
   const heightAt = (r) =>
     Math.min(...crown.map((p) => (p.offset - p.r * r) / p.y));
+  // Vertical lift above heightAt(r) that puts the point a perpendicular
+  // distance `target` from the crown facet binding at that radius: the
+  // plane's signed distance from a point at heightAt(r) + lift is
+  // p.y * lift, so lift = target / p.y for the binding plane.
+  const crownLift = (r, target) => {
+    const binding = crown.reduce((a, p) =>
+      (p.offset - p.r * r) / p.y < (a.offset - a.r * r) / a.y ? p : a,
+    );
+    return target / binding.y;
+  };
   const rim = radiusAt(0);
   const point = (r, y) => new THREE.Vector3(r * radial.x, y, r * radial.z);
   const rootR = open
@@ -326,16 +360,11 @@ export function prongPath(spec, planes, radial, rootY, body, tip, open, claw) {
     : 0.2 / Math.hypot(radial.x / spec.halfWidth, radial.z / spec.halfLength);
   // Straight shaft from the shank root to the girdle, rising at one
   // constant angle and turning only once, at the crown. The slope is the
-  // shallowest one that keeps a uniform 0.72 * body radial clearance from
-  // the pavilion facet planes, so the arm runs parallel to the pavilion
-  // instead of hugging it with a mid-shaft belly. The margin is the
-  // tightest that still keeps the tube's centreline clear of the facet
-  // plane at the pavilion's widest point (the tube grazes the facet as
-  // the prong grips it, as it did before the straight-shaft change, but
-  // with ~50% less embed); a larger margin widens the head enough to
-  // collide with neighbours in Halo / three-stone layouts. The girdle
-  // point keeps its previous minimum reach, whichever constraint is
-  // tighter. Shaft
+  // shallowest one that keeps a full body of perpendicular clearance from
+  // every facet plane along the whole run (see clearRadius), so the arm
+  // runs parallel to the pavilion instead of hugging it with a mid-shaft
+  // belly. The girdle point keeps its previous minimum reach, whichever
+  // constraint is tighter. Shaft
   // points at 5/6 and 11/12 confine the crown's corner-cutting to a short
   // final segment, so the curve (not just the chord) stays clear of the
   // pavilion. An extra point directly above the girdle point, above the
@@ -343,14 +372,16 @@ export function prongPath(spec, planes, radial, rootY, body, tip, open, claw) {
   // widest part of the pavilion; the crown shoulder then takes over. A
   // mid point at the same radius keeps that vertical run straight below
   // the girdle plane, so the crown's inward pull bows only the segment
-  // above it.
+  // above it. A final intermediate point splits the crown's descent
+  // into two even steps, so the arc rolls onto the crown instead of
+  // diving from the shoulder.
   const girdleY = -tip * 0.72;
   let slope = 0;
   for (let i = 1; i <= 48; i++) {
     const y = rootY + ((girdleY - rootY) * i) / 48;
-    slope = Math.max(slope, (radiusAt(y) + body * 0.72 - rootR) / (y - rootY));
+    slope = Math.max(slope, (clearRadius(y) - rootR) / (y - rootY));
   }
-  const girdleR = Math.max(rim + tip * 0.63, rootR + slope * (girdleY - rootY));
+  const girdleR = Math.max(rim + body, rootR + slope * (girdleY - rootY));
   const shaft = (fraction) =>
     point(
       rootR + (girdleR - rootR) * fraction,
@@ -369,8 +400,9 @@ export function prongPath(spec, planes, radial, rootY, body, tip, open, claw) {
     point(girdleR, tip * 0.08),
     point(girdleR, tip * 0.22),
     point(girdleR, tip * 0.38),
-    point(rim + tip * 0.4, tip * 0.55),
-    point(rim - reach * 0.36, heightAt(rim - reach * 0.36) + tip * 0.8),
+    point(rim + body, heightAt(rim + body) + crownLift(rim + body, body * 1.1)),
+    point(rim - reach * 0.36, heightAt(rim - reach * 0.36) + crownLift(rim - reach * 0.36, body * 1.15)),
+    point(rim - reach * 0.68, heightAt(rim - reach * 0.68) + crownLift(rim - reach * 0.68, body * 1.15)),
     point(contact, heightAt(contact) + tip * (claw ? 0.02 : 0.48)),
   ];
   return new THREE.CatmullRomCurve3(points, false, "centripetal");

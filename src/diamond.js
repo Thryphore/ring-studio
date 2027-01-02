@@ -133,6 +133,14 @@ function cutGeometry(shape) {
   return { geometry, planes };
 }
 
+// The facet planes for a shape, cached so layout code (e.g. prong reach)
+// can use the same planes the shader receives via uPlanes.
+const planeCache = new Map();
+export function diamondPlanes(shape) {
+  if (!planeCache.has(shape)) planeCache.set(shape, cutGeometry(shape).planes);
+  return planeCache.get(shape);
+}
+
 const vertexShader = /* glsl */ `
   varying vec3 vPosition;
   varying vec3 vNormal;

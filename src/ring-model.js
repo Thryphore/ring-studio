@@ -375,20 +375,25 @@ export function buildRing(s) {
     for (const point of points) point.y = y;
     return tube(points, thickness, headMetal, group, true);
   };
+  // A claw's rounded point: the taper ends at this fraction of the tip
+  // radius, and the round cap at the end uses the same fraction so the
+  // nose stays tangent-continuous with the tube's last ring.
+  const clawEnd = 0.35;
   const armRadius = (u, body, tip, length) => {
     // Prongs are uniform-gauge rods from the shank root to the girdle,
     // like the reference: full body radius from u = 0, no root flare.
-    // Only the very end is shaped — a claw pinches to a point over the
-    // last tip * 3.9 of arc, and a Rounded/Tab tip necks to tip in the
-    // final 14% so its tip piece sits on a matching neck. Petite Claw
-    // therefore only shortens and sharpens that point; it never thins
-    // the body.
+    // Only the very end is shaped — a claw rolls into a soft, rounded
+    // point over the last tip * 5.5 of arc, ending at clawEnd * tip so
+    // the cap reads as a polished claw rather than a needle, and a
+    // Rounded/Tab tip necks to tip in the final 14% so its tip piece
+    // sits on a matching neck. Petite Claw therefore only shortens and
+    // sharpens that point; it never thins the body.
     const remaining = (1 - u) * length;
     if (claw) {
       return body * THREE.MathUtils.lerp(
-        (tip * 0.14) / body,
+        (tip * clawEnd) / body,
         1,
-        THREE.MathUtils.smoothstep(remaining, 0, tip * 3.9),
+        THREE.MathUtils.smoothstep(remaining, 0, tip * 5.5),
       );
     }
     return THREE.MathUtils.lerp(
@@ -434,7 +439,7 @@ export function buildRing(s) {
     arm.userData.isSolitaireProng = openSolitaire;
     roundCap(
       curve.getPointAt(1),
-      tipRadius * (claw ? 0.14 : 1),
+      tipRadius * (claw ? clawEnd : 1),
       headMetal,
       group,
     );

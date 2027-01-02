@@ -244,6 +244,26 @@ const compositeFragment = /* glsl */ `
       hdr *= ao * multiBounce;
 
       ringSrgb = linearToSrgb(jewelryACES(hdr + bloom));
+      // ACES at 3.50 bleaches yellow-gold metal toward cream. Restore the
+      // photographic jewelry body on metal pixels only, leaving gems, rose,
+      // platinum, and the paper backdrop untouched.
+      if (mask > 0.55 && ringSrgb.r > ringSrgb.g && (ringSrgb.g - ringSrgb.b) > (ringSrgb.r - ringSrgb.g) * 0.85 && (ringSrgb.g - ringSrgb.b) > 0.055) {
+        float goldLuma = dot(ringSrgb, vec3(0.2126, 0.7152, 0.0722));
+        vec3 goldHue = vec3(0.922, 0.851, 0.690);
+        vec3 goldBody = goldHue * (goldLuma / max(dot(goldHue, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
+        float peak = max(ringSrgb.r, max(ringSrgb.g, ringSrgb.b));
+        float floorC = min(ringSrgb.r, min(ringSrgb.g, ringSrgb.b));
+        float sat = peak > 1e-4 ? (peak - floorC) / peak : 0.0;
+        float wash = 1.0 - smoothstep(0.20, 0.36, sat);
+        float pale = smoothstep(0.62, 0.88, goldLuma) * (1.0 - smoothstep(0.28, 0.42, sat));
+        ringSrgb = mix(ringSrgb, clamp(goldBody, 0.0, 1.0), wash * 0.62 + pale * 0.28);
+        // Only the darkest reflected faces are lifted, so a front view stays
+        // gold without flattening the champagne body into a uniform yellow.
+        goldLuma = dot(ringSrgb, vec3(0.2126, 0.7152, 0.0722));
+        float shadow = 1.0 - smoothstep(0.14, 0.26, goldLuma);
+        vec3 floorGold = vec3(0.58, 0.48, 0.32);
+        ringSrgb = mix(ringSrgb, max(ringSrgb, floorGold), shadow * 0.28);
+      }
     }
 
     // Subtle photographic bloom outside the silhouette without sRGB low-end

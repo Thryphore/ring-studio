@@ -24,7 +24,7 @@ const frostNoise = /* glsl */ `
 // The environment map contains the studio, but not the jewelry itself.
 // Approximate each head's solid angle on the shank with a soft sphere.
 // Using view space keeps the reflected shadows attached during orbiting.
-function addSettingReflections(shader, settings) {
+function addSettingReflections(shader, settings, shadowScale = 1) {
   shader.uniforms.uSettings = {
     value: settings.map(
       ({ position, halfWidth, halfLength, depth }) =>
@@ -59,7 +59,7 @@ function addSettingReflections(shader, settings) {
         float coverage = smoothstep(0.0, radius, along) * (1.0 - smoothstep(0.62, 1.18, miss));
         float facing = max(0.0, dot(geometryNormal, normalize(toHead)));
         float proximity = min(1.0, radius * radius / dot(toHead, toHead));
-        blocked = max(blocked, 0.70 * coverage + 0.22 * facing * proximity);
+        blocked = max(blocked, ${Number(shadowScale).toFixed(2)} * (0.70 * coverage + 0.22 * facing * proximity));
       }
       radiance *= 1.0 - blocked;
     `,
@@ -70,11 +70,11 @@ export function createMetalMaterial(color, finish, settings = []) {
   const yellow = /Yellow/.test(finish);
   const rose = /Rose/.test(finish);
   const platinum = finish === "Platinum";
-  // Calibrate reflected alloy colors in linear space so every precious metal
-  // reads authentically under the 3.50 studio exposure without washing out.
+  // Yellow gold is pulled toward a photographic jewelry body: warmer midtones,
+  // gold-tinted highlights, and less cream wash under the 3.50 studio exposure.
   const alloyReflectance = {
-    "14k Yellow": [1.0, 0.63, 0.24],
-    "18k Yellow": [1.0, 0.56, 0.17],
+    "14k Yellow": [1.0, 0.61, 0.22],
+    "18k Yellow": [1.0, 0.545, 0.155],
     "14k Rose": [1.0, 0.54, 0.39],
     "18k Rose": [1.0, 0.6, 0.45],
     "14k White": [0.9, 0.89, 0.86],
@@ -86,8 +86,8 @@ export function createMetalMaterial(color, finish, settings = []) {
       ? new THREE.Color().setRGB(...alloyReflectance)
       : color,
     metalness: 1,
-    roughness: yellow ? 0.082 : platinum ? 0.088 : rose ? 0.092 : 0.096,
-    envMapIntensity: yellow ? 1.14 : rose ? 1.20 : platinum ? 1.24 : 1.16,
+    roughness: yellow ? 0.098 : platinum ? 0.088 : rose ? 0.092 : 0.096,
+    envMapIntensity: yellow ? 1.06 : rose ? 1.20 : platinum ? 1.24 : 1.16,
     clearcoat: 0,
   });
   material.onBeforeCompile = (shader) => {
@@ -129,9 +129,38 @@ export function createMetalMaterial(color, finish, settings = []) {
         }
       `,
       );
+    if (yellow) {
+      const goldHue = /18k/.test(finish)
+        ? "vec3(1.0, 0.80, 0.46)"
+        : "vec3(1.0, 0.83, 0.52)";
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        /* glsl */ `
+        {
+          float goldLuma = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+          vec3 goldHue = ${goldHue};
+          vec3 goldBody = goldHue * (goldLuma / max(dot(goldHue, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
+          float goldPeak = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b));
+          float goldFloor = min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b));
+          float goldChroma = goldPeak > 1e-4 ? (goldPeak - goldFloor) / goldPeak : 0.0;
+          float wash = 1.0 - smoothstep(0.12, 0.40, goldChroma);
+          float highlight = smoothstep(1.15, 2.8, goldLuma);
+          outgoingLight = mix(outgoingLight, goldBody, wash * 0.40 + highlight * 0.16);
+          // Some camera angles reflect the dark studio flags into the shank.
+          // Lift only the darkest yellow-gold faces so they stay gold instead
+          // of collapsing to chocolate, without flattening the bright rims.
+          goldLuma = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+          float shadow = 1.0 - smoothstep(0.028, 0.11, goldLuma);
+          vec3 liftedGold = max(outgoingLight, goldHue * 0.10);
+          outgoingLight = mix(outgoingLight, liftedGold, shadow * 0.32);
+        }
+        #include <opaque_fragment>
+      `,
+      );
+    }
     if (settings.length) addSettingReflections(shader, settings);
   };
   material.customProgramCacheKey = () =>
-    `studio-soft-frost-v4-${settings.length}`;
+    `studio-soft-frost-v19-${settings.length}-${yellow ? finish : "plain"}`;
   return material;
 }
